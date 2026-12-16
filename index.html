@@ -1,0 +1,148 @@
+<!doctype html>
+<!--
+  Page Ally's TV page (SPEC.md On the TV; boards 17a to 17d; PA-16, PA-34), on the family's TV page kit (kit/kit.js, kit/kit.css).
+  A static page the TV loads when Page Ally casts, published from this repo's receiver/ folder, with the kit from
+  family/cast/receiver/ beside it as kit/, to the public ericpberry/page-ally-cast repo (GitHub Pages) by
+  scripts/publish-receiver.sh. One page for the three things the phone casts: reading a page aloud, a Bluesky post
+  and its thread, and a video. Messages on urn:x-cast:com.vediapps.pageally (receiver/PROTOCOL.md); the audio and the
+  video come from the phone over the home network. Nothing else is fetched except Google's Cast receiver library
+  (and a post's photos from Bluesky's image CDN).
+  Add ?preview=idle|starting|reading|paused|voicing|post|photo|video|controls|lost to see a state in a browser,
+  &touch=1 for a smart display, &at=SECONDS to hold the clock, &tv=NAME for the idle footer, &underline=0 for the
+  sentence line, &scale=N for the TV text size. Tests: ?stub=1 (localhost only) swaps in the kit's Cast stub, served
+  beside this folder as ../cast_stub/ (family/cast/receiver/test/serve.js).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page Ally</title>
+  <link rel="stylesheet" href="kit/kit.css">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+      var mode = q.has('preview') ? 'preview' : (q.get('stub') === '1' && local ? 'stub' : 'cast');
+      window.VEDI_KIT_MODE = mode;
+      if (mode === 'cast') document.write('<script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"><\/script>');
+      else if (mode === 'stub') { window.CAST_STUB_APP_NS = 'urn:x-cast:com.vediapps.pageally'; document.write('<script src="../cast_stub/cast_stub.js"><\/script>'); }
+    })();
+  </script>
+  <script src="kit/kit.js"></script>
+</head>
+<body tabindex="-1">
+  <!-- Full-bleed behind the stage, like Web to TV's: the one player for audio and video. In preview a gradient stands in for a picture. -->
+  <div id="fake" hidden></div>
+  <video id="player" playsinline></video>
+  <div id="stage">
+
+    <!-- 17a: the waiting screen (nothing cast yet, or the phone is getting the page ready). -->
+    <main id="idle" class="screen idle">
+      <div class="brand big"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></div>
+      <p id="idleLine" class="hint">Getting the page from your phone</p>
+      <span class="vk-bar"></span>
+      <div class="ghost"><i></i><i></i></div>
+      <div class="vk-foot solo"><span class="vk-tv"></span></div>
+    </main>
+
+    <!-- 17b: reading. The spoken sentence large, the one before and after dimmed. -->
+    <main id="reading" class="screen reading" hidden>
+      <header class="top">
+        <span class="brand"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span>
+        <span id="site" class="site"></span>
+      </header>
+      <h1 id="title" class="title"></h1>
+      <section class="lines">
+        <p id="before" class="dim before"></p>
+        <p id="now" class="now vk-text vk-word-mode"></p>
+        <p id="after" class="dim after"></p>
+      </section>
+      <footer class="progress">
+        <span id="elapsed" class="t">0:00</span>
+        <div class="track"><div id="fill" class="fill"></div></div>
+        <span id="left" class="t"></span>
+        <span class="vk-speed pill" hidden><span class="vk-speed-value"></span><span class="vk-voicing"> · voicing…</span></span>
+      </footer>
+    </main>
+
+    <!-- A Bluesky post and its author's thread, spoken post highlighted. -->
+    <main id="post" class="screen post" hidden>
+      <header class="top">
+        <span class="brand"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span>
+        <span class="right"><span id="live" class="live" hidden>LIVE</span><span id="author" class="site"></span></span>
+      </header>
+      <h1 id="headline" class="title"></h1>
+      <section class="body">
+        <div id="postText" class="ptext vk-text vk-word-mode"></div>
+        <figure id="photo" class="photo" hidden><img id="photoImg" alt=""></figure>
+      </section>
+      <p id="postNote" class="note" hidden></p>
+      <footer class="progress">
+        <span id="postCount" class="t"></span>
+        <div id="thread" class="thread"></div>
+        <span id="postBehind" class="t"></span>
+        <span class="vk-speed pill" hidden><span class="vk-speed-value"></span><span class="vk-voicing"> · voicing…</span></span>
+      </footer>
+    </main>
+
+    <!-- 17c and 17d: video. Nothing over it but subtitles; the title, LIVE, state and the name only while the controls are up. -->
+    <main id="video" class="screen video" hidden>
+      <div id="subtitle" class="subtitle" hidden></div>
+      <div id="controls" class="controls" hidden>
+        <header class="vtop">
+          <span class="vleft"><span id="vlive" class="live" hidden>LIVE</span><span id="vsite" class="vsite"></span></span>
+          <span class="brand small"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span>
+        </header>
+        <div class="vcenter"><span id="vglyph" class="vglyph"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></div>
+        <footer class="vbottom">
+          <h1 id="vtitle" class="vtitle"></h1>
+          <div class="vrow"><span id="vstate" class="vstate"></span><div class="track"><div id="vfill" class="fill"></div></div><span id="vtime" class="vstate"></span><span class="vstate">· Controlled from your phone</span></div>
+        </footer>
+      </div>
+    </main>
+
+    <!-- The end of a reading or a thread. -->
+    <main id="end" class="screen end" hidden>
+      <header class="top"><span class="brand"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span></header>
+      <p id="endLabel" class="label endlabel">Finished</p>
+      <h1 id="endTitle" class="big"></h1>
+      <div id="endNext" hidden>
+        <p id="endNextLabel" class="label">Next</p>
+        <p id="endNextTitle" class="nexttitle"></p>
+        <p id="endHint" class="hint">Choose it on your phone to keep going.</p>
+      </div>
+    </main>
+
+    <!-- ui-tv-missing-states: the phone's first part is on its way. -->
+    <section id="starting" class="screen vk-msg" hidden>
+      <div class="vk-center">
+        <span class="vk-bar"></span>
+        <span class="vk-h" id="startTitle">Starting…</span>
+        <span class="vk-p">Getting it from your phone</span>
+      </div>
+    </section>
+
+    <!-- ui-tv-missing-states: the phone stopped answering. -->
+    <section id="lost" class="screen vk-msg" hidden>
+      <div class="vk-center">
+        <span class="vk-bar"></span>
+        <span class="vk-h">Lost contact with your phone</span>
+        <span class="vk-p">Keep Page Ally open on the same Wi-Fi. It picks up again by itself.</span>
+        <span class="vk-kept">Your place is kept</span>
+      </div>
+      <span class="vk-corner vk-lost-timer">Trying for 0:00</span>
+    </section>
+
+    <!-- The family's one paused chip (ui-tv-paused); not on touch displays, where the Play button says it. -->
+    <span id="paused" class="vk-paused-chip"><span class="vk-glyph">❚❚</span> Paused</span>
+    <nav id="touch" class="vk-touch">
+      <button type="button" data-ask="previous" data-vk-icon="previous" aria-label="Previous"></button>
+      <button type="button" data-ask="toggle" data-vk-icon="playpause" class="vk-play" aria-label="Pause"></button>
+      <button type="button" data-ask="next" data-vk-icon="next" aria-label="Next"></button>
+    </nav>
+
+  </div>
+  <script src="receiver.js"></script>
+</body>
+</html>

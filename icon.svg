@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="22.5 22.5 63 63" role="img" aria-label="Page Ally">
+  <!-- Page Ally's disc as the Round 4 boards draw it (docs/mockups/round4, 17a to 17d): the accent disc, a white page behind a dark page, the accent star. -->
+  <circle cx="54" cy="54" r="31.5" fill="#5CB8FF"/>
+  <rect x="40.8" y="31.2" width="32" height="40" rx="4.8" fill="#FFFFFF"/>
+  <rect x="35.2" y="36.8" width="32" height="40" rx="4.8" fill="#17191E"/>
+  <path d="M51.2 45.8Q53.18 54.82 62.2 56.8Q53.18 58.78 51.2 67.8Q49.22 58.78 40.2 56.8Q49.22 54.82 51.2 45.8Z" fill="#5CB8FF"/>
+</svg>
