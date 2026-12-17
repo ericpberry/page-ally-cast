@@ -30,7 +30,7 @@
   let post = null;      // post: the last post message
   let postSpans = [];
   let postWords = [];
-  let vid = { title: "", site: "", live: false };   // video: the last video message
+  let vid = { title: "", site: "", live: false, discreet: false };   // video: the last video message
   let controlsUntil = 0;
   let paused = false;
 
@@ -153,16 +153,73 @@
     postWords = built.words;
     $("postText").replaceChildren(built.el);
     $("postText").classList.toggle("small", text.length > 420);
-    const img = (m.images || [])[0];
-    $("photo").hidden = !img;
-    if (img) { $("photoImg").src = img.url; $("photoImg").alt = img.alt || ""; }
-    const note = m.note || (m.quote ? `Quoting ${m.quote.author}: ${m.quote.text}` : "");
+    renderSide(m);
+    const note = m.note || "";
     $("postNote").hidden = !note;
     $("postNote").textContent = note;
     threadBar(m.index, m.total);
     behind(m.behindPosts);
     show("post");
   }
+
+  /**
+   * V-4, Live Threads' side column (D-117): the post's photo, the thread's abbreviations (this post's first, marked), the
+   * post's link card and its quoted post. Nothing in it, no column.
+   */
+  function renderSide(m) {
+    const img = (m.images || [])[0];
+    $("photo").hidden = !img;
+    if (img) { $("photoImg").src = img.url; $("photoImg").alt = img.alt || ""; }
+    const terms = m.glossary || [];
+    const dl = $("glossary");
+    dl.replaceChildren();
+    for (const t of terms) dl.append(el("dt", t.inPost ? "in" : null, t.short), el("dd", t.inPost ? "in" : null, t.long));
+    $("terms").hidden = !terms.length;
+    const cards = $("cardsSide");
+    cards.replaceChildren();
+    if (m.link) {
+      const card = el("div", "card link");
+      if (m.link.thumb) {
+        const t = el("img");
+        t.alt = "";
+        t.onload = t.onerror = fitSide; // the picture takes its room only once it's here
+        t.src = m.link.thumb;
+        card.append(t);
+      }
+      card.append(el("div", "t", m.link.title), el("div", "d", m.link.domain));
+      cards.append(card);
+    }
+    if (m.quote) {
+      const card = el("div", "card quote");
+      card.append(el("div", "d", `Quoting ${m.quote.author}`), el("div", "q", m.quote.text));
+      cards.append(card);
+    }
+    $("pside").hidden = !img && !terms.length && !m.link && !m.quote;
+    fitSide();
+  }
+
+  /** The column never scrolls: the last abbreviations go first ("+N more" stands for them), then the quote's lines. */
+  function fitSide() {
+    const side = $("pside");
+    if (screen !== "post" || side.hidden) return;
+    const names = $("glossary").children; // a dt and a dd each
+    const count = names.length / 2;
+    const full = () => side.scrollHeight > side.clientHeight + 1;
+    const keep = (n) => {
+      for (let i = 0; i < names.length; i++) names[i].hidden = i >= n * 2;
+      $("termsMore").hidden = n >= count;
+      $("termsMore").textContent = n < count ? `+${count - n} more` : "";
+      $("terms").hidden = count === 0 || n < 1;
+    };
+    let shown = count;
+    keep(shown);
+    while (shown > 0 && full()) keep(--shown);
+    const quote = $("cardsSide").querySelector(".q");
+    if (!quote) return;
+    quote.style.webkitLineClamp = "";
+    for (let lines = 4; lines > 0 && full(); lines--) quote.style.webkitLineClamp = lines;
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitSide());
 
   function behind(posts) { $("postBehind").textContent = posts > 0 ? `${posts} behind live` : ""; }
 
@@ -189,15 +246,21 @@
 
   function renderVideo(m) {
     mode = "video";
-    vid = { title: m.title || vid.title, site: m.site || "", live: !!m.live };
+    // L-13: a discreet cast has no title or site on the page, only the pill "Playing from a phone".
+    vid = { title: m.discreet ? "" : m.title || vid.title, site: m.discreet ? "" : m.site || "", live: !!m.live, discreet: !!m.discreet };
     if (m.subtitleScale != null) document.documentElement.style.setProperty("--sub-scale", String(Math.min(2, Math.max(0.5, Number(m.subtitleScale) || 1))));
     if (m.subtitleBackground != null) document.body.classList.toggle("sub-plain", m.subtitleBackground === false);
     if (m.reducedMotion != null) document.body.classList.toggle("still", !!m.reducedMotion);
-    $("vtitle").textContent = vid.title;
-    $("vsite").textContent = vid.site;
+    drawVideoNames();
     $("vlive").hidden = !vid.live;
     if (screen !== "video") { if (screen === "idle" || screen === "end" || screen === "starting") showStarting(vid.title); else show("video"); }
     drawControls();
+  }
+
+  function drawVideoNames() {
+    $("vtitle").textContent = vid.discreet ? "" : vid.title;
+    $("vsite").textContent = vid.discreet ? "" : vid.site;
+    $("discreetPill").hidden = !vid.discreet;
   }
 
   /** Controls (17d) are up while paused or waiting, and for 5 s after a key or a "controls" message. Never otherwise. */
@@ -255,10 +318,11 @@
 
   /** ui-tv-missing-states: nothing is on screen for the item yet: "Starting <title>". */
   function showStarting(title) {
-    $("startTitle").textContent = title ? `Starting ${title}` : "Starting…";
+    $("startTitle").textContent = title && title !== DISCREET ? `Starting ${title}` : "Starting…";
     if (kit) kit.cancelRest();
     show("starting");
   }
+  const DISCREET = "Playing from a phone";
   const mediaTitle = (media) => (media && media.metadata && media.metadata.title) || (mode === "reading" && doc && doc.title) || "";
 
   /** What a LOAD is: customData.kind ("reading", "post" or "video") if the phone says, else by the media's type. */
@@ -291,6 +355,9 @@
           settings(m);
           const other = (m.threads || [])[0];
           renderEnd("Finished", m.headline, "Next", other && other.headline, "Choose it on your phone to keep going.");
+        } else if (mode === "video") {
+          // G-026: a video ends on the same Finished screen as a reading (nothing is up next); a discreet one names nothing.
+          renderEnd("Finished", vid.discreet ? "" : vid.title, "Next", null, "");
         } else renderEnd("Finished", doc && doc.title, "Next", m.next, "Choose it on your phone to keep going.");
         break;
       case "video": renderVideo(m); break;
@@ -329,7 +396,8 @@
     lastSecond = -1;
     const kind = kindOf(media);
     if (kind !== mode) { mode = kind; chunk = null; post = null; if (kind !== "video") showStarting(mediaTitle(media)); }
-    if (kind === "video") { vid.title = mediaTitle(media) || vid.title; $("vtitle").textContent = vid.title; show("video"); drawControls(); }
+    // A discreet LOAD's title is the pill's words (PA-120); the page never draws them as a title.
+    if (kind === "video") { const t = mediaTitle(media); if (t === DISCREET) vid.discreet = true; else vid.title = t || vid.title; drawVideoNames(); show("video"); drawControls(); }
     else if (screen === "idle" || screen === "end") showStarting(mediaTitle(media));
     if (kind === "reading") ask("want", { id });
     else if (kind === "post") ask("post", { post: id });
@@ -362,6 +430,12 @@
       if (screen === "idle" || screen === "end" || kind !== mode) { mode = kind; showStarting(mediaTitle(media)); }
     },
     onKey: onKey,
+    // G-012, L-13: the hello carries the phone's Reduce motion and Discreet casting, so the waiting bar already stands still
+    // and no title is drawn before the first message.
+    onHello: (m) => {
+      if (m.reducedMotion != null) document.body.classList.toggle("still", !!m.reducedMotion);
+      if (m.discreet) { vid.discreet = true; drawVideoNames(); }
+    },
     onPaused: (p) => { paused = p; },
     onPhoneLost: (on) => { $("lost").hidden = !on; },
     // The phone is gone (or the end screen has sat 5 minutes): the waiting screen, ready for the next cast.
@@ -390,7 +464,16 @@
       drawControls();
       return;
     }
-    if (state === "post" || state === "photo") {
+    if (state === "discreet") {
+      $("fake").hidden = false;
+      onMessage({ type: "video", title: "", live: false, discreet: true });
+      show("video");
+      previewControls = true; kit.setPaused(true); controlsData = { state: "Paused" };
+      drawControls();
+      return;
+    }
+    if (state === "videoend") { onMessage({ type: "video", title: "Winter storm coverage across the region", site: "Riverside News 8", live: false }); show("video"); return onMessage({ type: "end" }); }
+    if (state === "post" || state === "photo" || state === "cards") {
       const a = "The state grant came through this morning.";
       const b = "Construction on the trail extension can start in the spring, and the first mile opens by summer.";
       const text = `${a} ${b}`;
@@ -403,7 +486,9 @@
         t += 360;
       }
       previewAt = 5200;
-      const extra = state === "photo" ? { images: [{ url: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260"><rect width="260" height="260" fill="#2C3D50"/><circle cx="130" cy="110" r="46" fill="#5CB8FF"/></svg>'), alt: "The river trail" }] } : {};
+      const extra = state === "cards" ? { glossary: [{ short: "BOS", long: "Board of Supervisors", inPost: true }, { short: "DOT", long: "Department of Transportation" }, { short: "TIF", long: "Tax increment financing" }],
+        link: { title: "Council approves riverfront trail extension", domain: "riversideledger.com" },
+        quote: { author: "Riverside Ledger", text: "The first mile opens by summer, with the rest to follow once the state grant clears." } } : state === "photo" ? { images: [{ url: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260"><rect width="260" height="260" fill="#2C3D50"/><circle cx="130" cy="110" r="46" fill="#5CB8FF"/></svg>'), alt: "The river trail" }] } : {};
       return onMessage(Object.assign({ type: "post", id: "p3", headline: "Riverside trail update", author: "Riverside Ledger", index: 3, total: 8, live: true, text,
         sentences: [{ start: 0, end: 2800, from: 0, to: a.length, words: [] }, { start: 3000, end: t, from: a.length + 1, to: text.length, words: ws }],
         speed: Number(params.get("speed") || 1.25), behindPosts: 2, scale: Number(params.get("scale") || 1), underline: params.get("underline") !== "0" }, extra));

@@ -106,9 +106,28 @@ body.mode-video .vk-paused-chip { display: none !important; }
 /* Smart displays with touch (Nest Hub): the kit's buttons instead of a remote, so the text ends above them. */
 body.touch .reading, body.touch .post { padding-bottom: 130px; }
 
-/* The idle footer's line stands in the middle, as board 17a draws it. */
-.idle .vk-foot { justify-content: center !important; }
+/* L-07: the idle footer is the kit's: the TV's name at the left, "No history is kept on this TV" at the right, as the sisters have it. */
 /* Preview only: a gradient stands in for the picture. */
 #fake:not([hidden]) ~ #player { display: none !important; }
 /* The paused chip stands at the bottom left (the kit's place): the progress row gives it room, once the pause shows. */
 body.vk-paused-held .progress { padding-left: 100px; }
+
+/* V-4: the side column of a post (Live Threads' D-117): a photo, the thread's abbreviations and the link and quote cards. */
+.pside { flex: none; width: 290px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 18px; min-height: 0; overflow: hidden; }
+.pside .photo { width: 100%; height: auto; max-height: 260px; flex: none; }
+.pside .photo img { height: auto; max-height: 260px; object-fit: contain; }
+.info { display: grid; gap: 18px; align-content: start; min-height: 0; overflow: hidden; margin: -3px; padding: 3px; }
+.info section, .cardsSide { display: grid; gap: 8px; }
+#glossary { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; font-size: 18px; line-height: 1.3; }
+#glossary dt { font-weight: 600; color: var(--secondary); }
+#glossary dd { margin: 0; color: var(--secondary); }
+#glossary .in { color: var(--ink); }
+#glossary dt.in::before { content: ""; display: inline-block; width: 9px; height: 3px; border-radius: 1.5px; background: var(--accent); margin-right: 5px; vertical-align: 3px; }
+.more { margin: 0; font-size: 18px; line-height: 1; color: var(--secondary); }
+.card { background: var(--surface); border-radius: 9px; padding: 11px 12px; display: grid; gap: 5px; }
+.card img { width: 100%; max-height: 110px; object-fit: cover; border-radius: 5px; }
+.card .t { font: 600 18px / 1.25 var(--body); color: var(--ink); }
+.card .d { font-size: 18px; line-height: 1.1; color: var(--secondary); }
+.card .q { font-size: 18px; line-height: 1.4; color: var(--tertiary); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+/* L-13: a discreet video shows no title or site, only this pill. */
+.discreetPill { display: inline-block; padding: 4px 14px; border-radius: 14px; background: #262A31; color: var(--ink); font: 600 18px / 1.2 var(--body); }

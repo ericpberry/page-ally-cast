@@ -43,7 +43,7 @@
       <p id="idleLine" class="hint">Getting the page from your phone</p>
       <span class="vk-bar"></span>
       <div class="ghost"><i></i><i></i></div>
-      <div class="vk-foot solo"><span class="vk-tv"></span></div>
+      <div class="vk-foot"><span class="vk-tv"></span><span>No history is kept on this TV</span></div>
     </main>
 
     <!-- 17b: reading. The spoken sentence large, the one before and after dimmed. -->
@@ -75,7 +75,18 @@
       <h1 id="headline" class="title"></h1>
       <section class="body">
         <div id="postText" class="ptext vk-text vk-word-mode"></div>
-        <figure id="photo" class="photo" hidden><img id="photoImg" alt=""></figure>
+        <aside id="pside" class="pside" hidden>
+          <figure id="photo" class="photo" hidden><img id="photoImg" alt=""></figure>
+          <!-- V-4: Live Threads' side column: the thread's abbreviations (this post's first, marked), the link card and the quoted post. -->
+          <div id="info" class="info">
+            <section id="terms" hidden>
+              <p class="label">In this thread</p>
+              <dl id="glossary"></dl>
+              <p id="termsMore" class="more" hidden></p>
+            </section>
+            <div id="cardsSide" class="cardsSide"></div>
+          </div>
+        </aside>
       </section>
       <p id="postNote" class="note" hidden></p>
       <footer class="progress">
@@ -91,7 +102,7 @@
       <div id="subtitle" class="subtitle" hidden></div>
       <div id="controls" class="controls" hidden>
         <header class="vtop">
-          <span class="vleft"><span id="vlive" class="live" hidden>LIVE</span><span id="vsite" class="vsite"></span></span>
+          <span class="vleft"><span id="vlive" class="live" hidden>LIVE</span><span id="vsite" class="vsite"></span><span id="discreetPill" class="discreetPill" hidden>Playing from a phone</span></span>
           <span class="brand small"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span>
         </header>
         <div class="vcenter"><span id="vglyph" class="vglyph"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></div>
