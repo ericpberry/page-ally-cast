@@ -30,6 +30,7 @@
   let post = null;      // post: the last post message
   let postSpans = [];
   let postWords = [];
+  let postEmbeds = []; // [{ el, start, end }]: the card, quote or photo a sentence reads from (D-134)
   let vid = { title: "", site: "", live: false, discreet: false };   // video: the last video message
   let controlsUntil = 0;
   let paused = false;
@@ -154,6 +155,7 @@
     $("postText").replaceChildren(built.el);
     $("postText").classList.toggle("small", text.length > 420);
     renderSide(m);
+    postEmbeds = embedSpans(m);
     const note = m.note || "";
     $("postNote").hidden = !note;
     $("postNote").textContent = note;
@@ -198,6 +200,24 @@
     fitSide();
   }
 
+  /**
+   * Live Threads' D-134 (PA-212): the sentences read from the post's photo, link card or quoted post come
+   * with `embed: true` and no place in the text, each tied here to what it reads, so the card is lit while it is read.
+   * "Quoting ..." is the quote; "Photo...", "N photos", "GIF" and "Video" the photo; anything else the link card.
+   */
+  function embedSpans(m) {
+    const quote = $("cardsSide").querySelector(".card.quote");
+    const link = $("cardsSide").querySelector(".card.link");
+    const out = [];
+    for (const s of (m.sentences || []).filter((x) => x.embed)) {
+      const say = s.say || "";
+      const visual = /^(Photo|Video|GIF|\w+ photos)/.test(say);
+      const target = /^Quoting/.test(say) ? quote : visual ? $("photoImg") : link;
+      if (target) out.push({ el: target, start: s.start, end: s.end });
+    }
+    return out;
+  }
+
   /** The column never scrolls: the last abbreviations go first ("+N more" stands for them), then the quote's lines. */
   function fitSide() {
     const side = $("pside");
@@ -240,6 +260,8 @@
     let wi = -1;
     for (let i = 0; i < postWords.length; i++) if (postWords[i].start <= t && t < postWords[i].end + 60) wi = i;
     postWords.forEach((w, i) => w.el.classList.toggle("now", i === wi));
+    // A card or quote is lit while its sentence is read, and a moment after (as the sentence's own tint lingers).
+    postEmbeds.forEach((e) => e.el.classList.toggle("lit", t >= e.start && t < e.end + 200));
   }
 
   // ---- video --------------------------------------------------------------------------------------------------------
@@ -473,7 +495,7 @@
       return;
     }
     if (state === "videoend") { onMessage({ type: "video", title: "Winter storm coverage across the region", site: "Riverside News 8", live: false }); show("video"); return onMessage({ type: "end" }); }
-    if (state === "post" || state === "photo" || state === "cards") {
+    if (state === "post" || state === "photo" || state === "cards" || state === "cardlit" || state === "quotelit") {
       const a = "The state grant came through this morning.";
       const b = "Construction on the trail extension can start in the spring, and the first mile opens by summer.";
       const text = `${a} ${b}`;
@@ -486,11 +508,22 @@
         t += 360;
       }
       previewAt = 5200;
-      const extra = state === "cards" ? { glossary: [{ short: "BOS", long: "Board of Supervisors", inPost: true }, { short: "DOT", long: "Department of Transportation" }, { short: "TIF", long: "Tax increment financing" }],
+      const sentences = [{ start: 0, end: 2800, from: 0, to: a.length, words: [] }, { start: 3000, end: t, from: a.length + 1, to: text.length, words: ws }];
+      const lit = state === "cardlit" || state === "quotelit";
+      const extra = state === "cards" || lit ? { glossary: [{ short: "BOS", long: "Board of Supervisors", inPost: true }, { short: "DOT", long: "Department of Transportation" }, { short: "TIF", long: "Tax increment financing" }],
         link: { title: "Council approves riverfront trail extension", domain: "riversideledger.com" },
         quote: { author: "Riverside Ledger", text: "The first mile opens by summer, with the rest to follow once the state grant clears." } } : state === "photo" ? { images: [{ url: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260"><rect width="260" height="260" fill="#2C3D50"/><circle cx="130" cy="110" r="46" fill="#5CB8FF"/></svg>'), alt: "The river trail" }] } : {};
+      // PA-212: the post's text is read first, then the link card's sentence and the quote's, each lighting its card.
+      if (lit) {
+        const end = ws[ws.length - 1].end;
+        sentences.length = 0;
+        sentences.push({ start: 0, end: 2800, from: 0, to: a.length, words: [] }, { start: 3000, end, from: a.length + 1, to: text.length, words: ws },
+          { start: end + 200, end: end + 3200, say: "Council approves riverfront trail extension.", embed: true },
+          { start: end + 3400, end: end + 8200, say: "Quoting Riverside Ledger: The first mile opens by summer, with the rest to follow once the state grant clears.", embed: true });
+        previewAt = state === "cardlit" ? end + 1700 : end + 5800;
+      }
       return onMessage(Object.assign({ type: "post", id: "p3", headline: "Riverside trail update", author: "Riverside Ledger", index: 3, total: 8, live: true, text,
-        sentences: [{ start: 0, end: 2800, from: 0, to: a.length, words: [] }, { start: 3000, end: t, from: a.length + 1, to: text.length, words: ws }],
+        sentences,
         speed: Number(params.get("speed") || 1.25), behindPosts: 2, scale: Number(params.get("scale") || 1), underline: params.get("underline") !== "0" }, extra));
     }
     // reading: the board 17b's moment, "spring" being said
