@@ -136,3 +136,32 @@ body.vk-paused-held .progress { padding-left: 100px; }
 .card .q { font-size: 18px; line-height: 1.4; color: var(--tertiary); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 /* L-13: a discreet video shows no title or site, only this pill. */
 .discreetPill { display: inline-block; padding: 4px 14px; border-radius: 14px; background: #262A31; color: var(--ink); font: 600 18px / 1.2 var(--body); }
+
+/* A recipe (PA-239, board TV): the title and "Step N of M", one segment per step, the step large, "This step uses", "Next: ...",
+   the credit. The paused chip and the touch Previous/Next are off: the phone steps, and the voice is optional here. */
+.recipe { display: flex; flex-direction: column; padding: 38px 64px 34px; gap: 18px; }
+.rhead { display: inline-flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
+.rhead .disc { width: 26px; height: 26px; flex: none; }
+.rtitle { font: 500 calc(20px * var(--scale)) / 1.2 var(--body); color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcount { flex: none; margin-left: 24px; font: 600 calc(22px * var(--scale)) / 1.2 var(--body); color: var(--ink); white-space: nowrap; }
+.rcount .of { color: var(--secondary); font-weight: 500; }
+.segs { display: flex; gap: 4px; flex: none; }
+.segs i { flex: 1; height: 6px; border-radius: 3px; background: #262A31; transition: background-color 120ms; }
+.segs i.done { background: #3A6E99; }
+.segs i.now { background: var(--accent); }
+body.still .segs i { transition: none; }
+.rbody { flex: 1; min-height: 0; display: flex; gap: 40px; overflow: hidden; }
+.rmain { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; overflow: hidden; }
+.rsection { color: var(--accent); }
+.rtext { flex: none; margin: 0; font-family: var(--display); font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; color: var(--ink); overflow: hidden; }
+.uses { flex: none; width: 285px; align-self: flex-start; max-height: 100%; background: var(--surface); border-radius: 18px; padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; box-sizing: border-box; }
+#rUsesList { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+#rUsesList li { font-size: calc(22px * var(--scale)); line-height: 1.25; color: var(--ink); }
+#rUsesList li b { font-weight: 700; }
+.rfoot { flex: none; display: flex; align-items: flex-end; gap: 24px; }
+.rnext { flex: 1; margin: 0; min-width: 0; font-size: calc(20px * var(--scale)); line-height: 1.3; color: var(--secondary);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rcredit { flex: none; margin-left: auto; font-size: 18px; line-height: 1.3; color: var(--tertiary); white-space: nowrap; }
+body.mode-recipe .vk-paused-chip { display: none !important; }
+body.mode-recipe nav.vk-touch [data-ask="previous"], body.mode-recipe nav.vk-touch [data-ask="next"] { display: none; }
+body.touch .recipe { padding-bottom: 130px; }

@@ -19,7 +19,10 @@
   const now = () => (kit && kit.player ? kit.time() * 1000 : AT != null ? AT * 1000 : RUN ? Date.now() % 9000 : previewAt);
   let previewAt = 6100;
 
-  let mode = null;      // "reading", "post" or "video": what the phone is casting
+  let mode = null;      // "reading", "post", "recipe" or "video": what the phone is casting
+  let loadedKind = null; // the kind of the last LOAD (customData.kind): a recipe's reading and doc/chunk/end messages are not drawn
+  let heldDoc = null;   // a reading's doc that came while a recipe was loaded: drawn if a reading is loaded next
+  let recipe = null;    // recipe: the last recipe message
   let screen = "idle";
   let speed = 1;
   let doc = null;       // reading: the last doc message
@@ -37,8 +40,9 @@
 
   function show(name) {
     screen = name;
-    for (const id of ["idle", "reading", "post", "video", "end", "starting"]) $(id).hidden = id !== name;
+    for (const id of ["idle", "reading", "post", "recipe", "video", "end", "starting"]) $(id).hidden = id !== name;
     document.body.classList.toggle("mode-video", name === "video");
+    document.body.classList.toggle("mode-recipe", name === "recipe");
     if (name !== "video") { $("subtitle").hidden = true; }
   }
 
@@ -264,6 +268,87 @@
     postEmbeds.forEach((e) => e.el.classList.toggle("lit", t >= e.start && t < e.end + 200));
   }
 
+  // ---- a recipe -----------------------------------------------------------------------------------------------------
+
+  /** One segment per step (at most 40), the steps done dim, the one being cooked in the accent. */
+  function recipeBar(index, total) {
+    total = Math.max(1, total || 1); index = Math.min(Math.max(0, index || 0), total - 1);
+    const n = Math.min(total, 40);
+    const at = Math.min(n - 1, Math.floor(index * n / total));
+    $("rSegs").replaceChildren(...Array.from({ length: n }, (_, i) => el("i", i < at ? "done" : i === at ? "now" : null)));
+  }
+
+  /** "3 cups all-purpose flour": the amount in bold, then the name. */
+  function usesLine(u) {
+    const li = el("li");
+    if (u.amount) li.append(el("b", null, u.amount), document.createTextNode(" " + (u.name || "")));
+    else li.textContent = u.name || "";
+    return li;
+  }
+
+  const RECIPE_SIZES = [48, 42, 38, 34, 30, 28];
+
+  /**
+   * The step is as large as the room allows: 48 down to 28 (times the TV text size), then a line clamp with an ellipsis. The
+   * list of ingredients shows as many as fit, then "+N more".
+   */
+  function fitRecipe() {
+    if (screen !== "recipe") return;
+    const scale = Number(getComputedStyle(document.documentElement).getPropertyValue("--scale")) || 1;
+    const text = $("rText"), main = $("rMain");
+    text.style.webkitLineClamp = ""; text.style.display = ""; text.style.webkitBoxOrient = "";
+    const full = () => main.scrollHeight > main.clientHeight + 1;
+    let fitted = false;
+    for (const px of RECIPE_SIZES) {
+      text.style.fontSize = `${px * scale}px`;
+      if (!full()) { fitted = true; break; }
+    }
+    if (!fitted) {
+      const px = RECIPE_SIZES[RECIPE_SIZES.length - 1] * scale;
+      text.style.display = "-webkit-box"; text.style.webkitBoxOrient = "vertical";
+      for (let lines = 12; lines > 1; lines--) {
+        text.style.webkitLineClamp = String(lines);
+        if (!full()) break;
+      }
+      text.style.fontSize = `${px}px`;
+    }
+    const items = $("rUsesList").children, count = items.length, side = $("rUses");
+    if (side.hidden) return;
+    const over = () => side.scrollHeight > side.clientHeight + 1;
+    const keep = (k) => {
+      for (let i = 0; i < count; i++) items[i].hidden = i >= k;
+      $("rUsesMore").hidden = k >= count;
+      $("rUsesMore").textContent = k < count ? `+${count - k} more` : "";
+    };
+    let k = count;
+    keep(k);
+    while (k > 1 && over()) keep(--k);
+  }
+
+  function renderRecipe(m) {
+    mode = "recipe";
+    recipe = m;
+    settings(m);
+    const total = Math.max(1, m.total || 1), index = Math.min(Math.max(0, m.index || 0), total - 1);
+    $("rTitle").textContent = m.title || "";
+    const count = $("rCount");
+    count.replaceChildren(document.createTextNode(`Step ${index + 1} `), el("span", "of", `of ${total}`));
+    recipeBar(index, total);
+    $("rSection").hidden = !m.section;
+    $("rSection").textContent = m.section || "";
+    $("rText").textContent = m.text || "";
+    const uses = m.uses || [];
+    $("rUses").hidden = !uses.length;
+    $("rUsesList").replaceChildren(...uses.map(usesLine));
+    $("rNext").hidden = !m.next;
+    $("rNext").textContent = m.next ? `Next: ${m.next}` : "";
+    $("rCredit").textContent = [m.site, m.author ? `by ${m.author}` : "", "Page Ally"].filter((x) => x).join(" · ");
+    if (kit) kit.cancelRest();
+    show("recipe");
+    fitRecipe();
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitRecipe());
+
   // ---- video --------------------------------------------------------------------------------------------------------
 
   function renderVideo(m) {
@@ -350,16 +435,21 @@
   /** What a LOAD is: customData.kind ("reading", "post" or "video") if the phone says, else by the media's type. */
   function kindOf(media) {
     const k = media && media.customData && media.customData.kind;
-    if (k === "reading" || k === "post" || k === "video") return k;
+    if (k === "reading" || k === "post" || k === "video" || k === "recipe") return k;
     return media && /^video\//.test(media.contentType || "") ? "video" : (mode === "post" ? "post" : "reading");
   }
 
   function onMessage(m) {
     if (!m || !m.type) return;
-    if (kit && ["doc", "chunk", "post", "video", "caughtUp"].indexOf(m.type) >= 0) kit.cancelRest();
+    if (kit && ["doc", "chunk", "post", "recipe", "video", "caughtUp"].indexOf(m.type) >= 0) kit.cancelRest();
     switch (m.type) {
-      case "doc": renderDoc(m); break;
+      case "doc":
+        // A recipe's reading has its doc too; the recipe view draws the recipe message, not the outline (PA-239).
+        if (loadedKind === "recipe") heldDoc = m; else renderDoc(m);
+        break;
+      case "recipe": renderRecipe(m); break;
       case "chunk": {
+        if (loadedKind === "recipe") break;
         // A late chunk for an item that's no longer playing is dropped (D-113).
         const playing = kit && kit.playingId();
         if (!playing || m.id === playing) renderChunk(m);
@@ -373,6 +463,8 @@
         break;
       case "caughtUp": settings(m); renderEnd("You're caught up", m.headline, "Latest post", m.latest, "The next post plays here when it comes."); break;
       case "end":
+        // The recipe stays on its step: the reading of a step finishing is not the end of cooking; the phone's Stop ends the cast.
+        if (loadedKind === "recipe") break;
         if (m.headline != null || m.threads != null) {
           settings(m);
           const other = (m.threads || [])[0];
@@ -405,6 +497,8 @@
       else if (k === "right" || k === "forward") ask("seek", { by: 10000 });
       return;
     }
+    // A recipe: the phone steps; OK and Play/Pause play or pause the voice (the paused chip is not drawn here).
+    if (screen === "recipe") { if (toggle) ask("toggle"); return; }
     if (screen !== "reading" && screen !== "post") return;
     if (k === "right" || k === "next" || k === "forward") ask("next");
     else if (k === "left" || k === "previous" || k === "rewind") ask("previous");
@@ -417,12 +511,16 @@
   function onItem(id, media) {
     lastSecond = -1;
     const kind = kindOf(media);
+    loadedKind = kind;
+    // A reading's doc that came while a recipe was loaded is drawn now that a reading is.
+    if (kind !== "recipe" && heldDoc) { const d = heldDoc; heldDoc = null; if (kind === "reading") renderDoc(d); }
     if (kind !== mode) { mode = kind; chunk = null; post = null; if (kind !== "video") showStarting(mediaTitle(media)); }
     // A discreet LOAD's title is the pill's words (PA-120); the page never draws them as a title.
     if (kind === "video") { const t = mediaTitle(media); if (t === DISCREET) vid.discreet = true; else vid.title = t || vid.title; drawVideoNames(); show("video"); drawControls(); }
     else if (screen === "idle" || screen === "end") showStarting(mediaTitle(media));
     if (kind === "reading") ask("want", { id });
     else if (kind === "post") ask("post", { post: id });
+    else if (kind === "recipe") { ask("want", { id }); ask("recipe"); }
   }
 
   // ---- every frame --------------------------------------------------------------------------------------------------
@@ -446,9 +544,11 @@
     onMessage: onMessage,
     onItem: onItem,
     // The queue ran out (held 2 s by the kit, D-114): the phone answers with end, or extends the queue if still preparing.
-    onEnded: (id) => ask("ended", id ? { id } : undefined),
+    // A recipe never ends by its voice running out: the phone's Stop ends it.
+    onEnded: (id) => { if (loadedKind !== "recipe") ask("ended", id ? { id } : undefined); },
     onLoading: (media) => {
       const kind = kindOf(media);
+      loadedKind = kind;
       if (screen === "idle" || screen === "end" || kind !== mode) { mode = kind; showStarting(mediaTitle(media)); }
     },
     onKey: onKey,
@@ -462,11 +562,11 @@
     onPhoneLost: (on) => { $("lost").hidden = !on; },
     // The phone is gone (or the end screen has sat 5 minutes): the waiting screen, ready for the next cast.
     onRest: () => {
-      doc = null; chunk = null; post = null; mode = null; sents = []; words = [];
+      doc = null; chunk = null; post = null; recipe = null; heldDoc = null; loadedKind = null; mode = null; sents = []; words = [];
       $("now").replaceChildren(); $("lost").hidden = true; show("idle");
     },
     // Lost contact matters while something is playing or about to, not on the waiting or end screen.
-    watching: () => screen === "reading" || screen === "post" || screen === "video" || screen === "starting",
+    watching: () => screen === "reading" || screen === "post" || screen === "recipe" || screen === "video" || screen === "starting",
     // A browser with ?preview=: the kit calls this before start() returns, so the page takes the kit here.
     preview: (state, k) => { kit = k; preview(state); }
   });
@@ -493,6 +593,23 @@
       previewControls = true; kit.setPaused(true); controlsData = { state: "Paused" };
       drawControls();
       return;
+    }
+    if (state === "recipe" || state === "recipelong" || state === "recipesection" || state === "recipelast") {
+      // The board TV's moment: step 5 of 8 of the cookies; a long step; a step with a section and no ingredients; the last step.
+      const base = { type: "recipe", title: "Best Chocolate Chip Cookies", site: "allrecipes.com", author: "Dora", index: 4, total: 8,
+        text: "Stir in flour, chocolate chips and walnuts.",
+        uses: [{ amount: "3 cups", name: "all-purpose flour" }, { amount: "2 cups", name: "chocolate chips" }, { amount: "1 cup", name: "chopped walnuts" }],
+        next: "Drop spoonfuls of dough 2 inches apart onto ungreased baking sheets.", scale: Number(params.get("scale") || 1), reducedMotion: true };
+      if (state === "recipelong") {
+        base.text = "Beat the butter, brown sugar and white sugar with an electric mixer in a large bowl until smooth, scraping down the sides as you go. Beat in the eggs one at a time, then stir in the vanilla and the baking soda dissolved in hot water. The batter will look glossy and a little loose; that is right. Let it rest for five minutes before you add anything else, so the sugar has time to dissolve and the flour does not clump when it goes in.";
+        base.uses = [{ amount: "1 cup", name: "butter, softened" }, { amount: "1 cup", name: "packed brown sugar" }, { amount: "½ cup", name: "white sugar" }, { amount: "2", name: "eggs" },
+          { amount: "2 tsp", name: "vanilla extract" }, { amount: "1 tsp", name: "baking soda" }, { amount: "2 tsp", name: "hot water" }, { name: "a pinch of salt" }];
+        base.index = 2;
+      } else if (state === "recipesection") {
+        base.section = "For the sauce"; base.uses = []; base.index = 3; base.author = null;
+        base.text = "Simmer gently for 20 minutes, stirring now and then, until the sauce is thick enough to coat a spoon.";
+      } else if (state === "recipelast") { base.index = 7; base.next = null; base.text = "Cool on the baking sheet for 5 minutes, then move to a wire rack. Enjoy warm."; base.uses = []; }
+      return onMessage(base);
     }
     if (state === "videoend") { onMessage({ type: "video", title: "Winter storm coverage across the region", site: "Riverside News 8", live: false }); show("video"); return onMessage({ type: "end" }); }
     if (state === "post" || state === "photo" || state === "cards" || state === "cardlit" || state === "quotelit") {

@@ -7,7 +7,7 @@
   and its thread, and a video. Messages on urn:x-cast:com.vediapps.pageally (receiver/PROTOCOL.md); the audio and the
   video come from the phone over the home network. Nothing else is fetched except Google's Cast receiver library
   (and a post's photos from Bluesky's image CDN).
-  Add ?preview=idle|starting|reading|paused|voicing|post|photo|video|controls|lost to see a state in a browser,
+  Add ?preview=idle|starting|reading|paused|voicing|post|photo|video|controls|lost|recipe|recipelong|recipesection|recipelast to see a state in a browser,
   &touch=1 for a smart display, &at=SECONDS to hold the clock, &tv=NAME for the idle footer, &underline=0 for the
   sentence line, &scale=N for the TV text size. Tests: ?stub=1 (localhost only) swaps in the kit's Cast stub, served
   beside this folder as ../cast_stub/ (family/cast/receiver/test/serve.js).
@@ -94,6 +94,30 @@
         <div id="thread" class="thread"></div>
         <span id="postBehind" class="t"></span>
         <span class="vk-speed pill" hidden><span class="vk-speed-value"></span><span class="vk-voicing"> · voicing…</span></span>
+      </footer>
+    </main>
+
+    <!-- A recipe (PA-239, board TV): the title, "Step N of M", one segment per step, the step large, "This step uses", "Next: ...". -->
+    <main id="recipe" class="screen recipe" hidden>
+      <header class="top">
+        <span class="rhead"><img class="disc" src="icon.svg" alt=""><span id="rTitle" class="rtitle"></span></span>
+        <span id="rCount" class="rcount"></span>
+      </header>
+      <div id="rSegs" class="segs"></div>
+      <section class="rbody">
+        <div id="rMain" class="rmain">
+          <p id="rSection" class="label rsection" hidden></p>
+          <p id="rText" class="rtext"></p>
+        </div>
+        <aside id="rUses" class="uses" hidden>
+          <p class="label">This step uses</p>
+          <ul id="rUsesList"></ul>
+          <p id="rUsesMore" class="more" hidden></p>
+        </aside>
+      </section>
+      <footer class="rfoot">
+        <p id="rNext" class="rnext" hidden></p>
+        <span id="rCredit" class="rcredit"></span>
       </footer>
     </main>
 
