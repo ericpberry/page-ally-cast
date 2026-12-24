@@ -7,4 +7,4 @@ home network. Nothing else is stored or fetched here (a Bluesky post's photos co
 
 Fonts: Bricolage Grotesque, Instrument Sans, and IBM Plex Mono, under the SIL Open Font License (texts in kit/fonts/).
 
-Published from the app's source (commit 9dd7fdc9); changes made here are overwritten.
+Published from the app's source (commit 3a6671ed); changes made here are overwritten.

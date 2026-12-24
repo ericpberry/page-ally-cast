@@ -37,6 +37,7 @@
   let postWords = [];
   let postEmbeds = []; // [{ el, start, end }]: the card, quote or photo a sentence reads from (D-134)
   let vid = { title: "", site: "", live: false, discreet: false };   // video: the last video message
+  let filmTitle = "";       // video: the loaded one's title, for a message without one
   let film = null;      // F5: the video that is loaded or loading: { id, ready, at, movedAt, state, sentAt }
   let controlsUntil = 0;
   let paused = false;
@@ -148,6 +149,7 @@
     sents = (m.sentences || []).map((s) => ({ start: s.start, end: s.end, from: s.from, to: s.to,
       words: ws.filter((w) => w.from >= s.from && w.to <= s.to) }));
     shownSentence = -2;
+    lastSecond = -1; // B-152: paused right after a jump, the clock stands in the second it was drawn in with the text before
     if (screen !== "reading") show("reading");
     drawSentences(currentSentence(now()));
   }
@@ -473,7 +475,7 @@
   function renderVideo(m) {
     mode = "video";
     // L-13: a discreet cast has no title or site on the page, only the pill "Playing from a phone".
-    vid = { title: m.discreet ? "" : m.title || vid.title, site: m.discreet ? "" : m.site || "", live: !!m.live, discreet: !!m.discreet };
+    vid = { title: m.discreet ? "" : m.title || filmTitle, site: m.discreet ? "" : m.site || "", live: !!m.live, discreet: !!m.discreet };
     if (m.subtitleScale != null) document.documentElement.style.setProperty("--sub-scale", String(Math.min(2, Math.max(0.5, Number(m.subtitleScale) || 1))));
     if (m.subtitleBackground != null) document.body.classList.toggle("sub-plain", m.subtitleBackground === false);
     if (m.reducedMotion != null) document.body.classList.toggle("still", !!m.reducedMotion);
@@ -682,7 +684,7 @@
     if (kind !== "recipe" && heldDoc) { const d = heldDoc; heldDoc = null; if (kind === "reading") renderDoc(d); }
     if (kind !== mode) { mode = kind; chunk = null; post = null; if (kind !== "video") showStarting(mediaTitle(media)); }
     // A discreet LOAD's title is the pill's words (PA-120); the page never draws them as a title.
-    if (kind === "video") { const t = mediaTitle(media); if (t === DISCREET) vid.discreet = true; else vid.title = t || vid.title; drawVideoNames(); show("video"); drawControls(); }
+    if (kind === "video") { const t = mediaTitle(media); if (t === DISCREET) { vid.discreet = true; filmTitle = ""; } else { if (t || vid.title === filmTitle) vid.title = t; filmTitle = t; } drawVideoNames(); show("video"); drawControls(); }
     else if (screen === "idle" || screen === "end") showStarting(mediaTitle(media));
     if (kind === "reading") ask("want", { id });
     else if (kind === "post") ask("post", { post: id });
