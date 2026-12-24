@@ -6,9 +6,9 @@
   scripts/publish-receiver.sh. One page for the three things the phone casts: reading a page aloud, a Bluesky post
   and its thread, and a video. Messages on urn:x-cast:com.vediapps.pageally (receiver/PROTOCOL.md); the audio and the
   video come from the phone over the home network. Nothing else is fetched except Google's Cast receiver library
-  (and a post's photos from Bluesky's image CDN).
-  Add ?preview=idle|starting|reading|paused|voicing|post|photo|video|controls|lost|recipe|recipelong|recipesection|recipelast to see a state in a browser,
-  &touch=1 for a smart display, &at=SECONDS to hold the clock, &tv=NAME for the idle footer, &underline=0 for the
+  (and a post's photos and its author's picture from Bluesky's image CDN).
+  Add ?preview=idle|starting|reading|readinglong|readinglonger|paused|voicing|post|postlong|postold|photo|video|controls|film|lost|recipe|recipelong|recipesection|recipelast to see a state in a browser,
+  &paused=1 or &sleep=1 to see it paused, &touch=1 for a smart display, &at=SECONDS to hold the clock, &tv=NAME for the idle footer, &underline=0 for the
   sentence line, &scale=N for the TV text size. Tests: ?stub=1 (localhost only) swaps in the kit's Cast stub, served
   beside this folder as ../cast_stub/ (family/cast/receiver/test/serve.js).
 -->
@@ -53,12 +53,14 @@
         <span id="site" class="site"></span>
       </header>
       <h1 id="title" class="title"></h1>
-      <section class="lines">
+      <section id="lines" class="lines">
         <p id="before" class="dim before"></p>
         <p id="now" class="now vk-text vk-word-mode"></p>
         <p id="after" class="dim after"></p>
       </section>
       <footer class="progress">
+        <!-- The family's one paused chip (ui-tv-paused); receiver.js moves it to the row that shows. Not on touch displays, where the Play button says it. -->
+        <span id="paused" class="vk-paused-chip"><span class="vk-glyph">❚❚</span> <span id="pausedWords">Paused</span></span>
         <span id="elapsed" class="t">0:00</span>
         <div class="track"><div id="fill" class="fill"></div></div>
         <span id="left" class="t"></span>
@@ -70,7 +72,7 @@
     <main id="post" class="screen post" hidden>
       <header class="top">
         <span class="brand"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span>
-        <span class="right"><span id="live" class="live" hidden>LIVE</span><span id="author" class="site"></span></span>
+        <span id="live" class="live" hidden>LIVE</span>
       </header>
       <h1 id="headline" class="title"></h1>
       <section class="body">
@@ -90,6 +92,8 @@
       </section>
       <p id="postNote" class="note" hidden></p>
       <footer class="progress">
+        <!-- F34: who is speaking, with the picture when the phone sends its address. -->
+        <img id="avatar" class="avatar" alt="" hidden><span id="author" class="author"></span>
         <span id="postCount" class="t"></span>
         <div id="thread" class="thread"></div>
         <span id="postBehind" class="t"></span>
@@ -132,7 +136,7 @@
         <div class="vcenter"><span id="vglyph" class="vglyph"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span></div>
         <footer class="vbottom">
           <h1 id="vtitle" class="vtitle"></h1>
-          <div class="vrow"><span id="vstate" class="vstate"></span><div class="track"><div id="vfill" class="fill"></div></div><span id="vtime" class="vstate"></span><span class="vstate">· Controlled from your phone</span></div>
+          <div class="vrow"><span id="vstate" class="vstate"></span><div class="track"><div id="vfill" class="fill"></div></div><span id="vtime" class="vstate"></span></div>
         </footer>
       </div>
     </main>
@@ -169,8 +173,6 @@
       <span class="vk-corner vk-lost-timer">Trying for 0:00</span>
     </section>
 
-    <!-- The family's one paused chip (ui-tv-paused); not on touch displays, where the Play button says it. -->
-    <span id="paused" class="vk-paused-chip"><span class="vk-glyph">❚❚</span> Paused</span>
     <nav id="touch" class="vk-touch">
       <button type="button" data-ask="previous" data-vk-icon="previous" aria-label="Previous"></button>
       <button type="button" data-ask="toggle" data-vk-icon="playpause" class="vk-play" aria-label="Pause"></button>

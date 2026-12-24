@@ -30,13 +30,18 @@
   let sents = [];       // reading: the chunk's sentences [{ start, end, from, to, words }]
   let shownSentence = -2;
   let words = [];       // the words of the sentence on screen: [{ el, start, end }]
+  let readRoll = null;  // reading, F13: a sentence too long for its box, moved along by followSpoken (null: it fits)
+  let postRoll = null;  // the same for a post's text
   let post = null;      // post: the last post message
   let postSpans = [];
   let postWords = [];
   let postEmbeds = []; // [{ el, start, end }]: the card, quote or photo a sentence reads from (D-134)
   let vid = { title: "", site: "", live: false, discreet: false };   // video: the last video message
+  let film = null;      // F5: the video that is loaded or loading: { id, ready, at, movedAt, state, sentAt }
   let controlsUntil = 0;
   let paused = false;
+  let stoppedBy = null; // F36: "sleep" while what is on stands paused by the phone's sleep timer
+  let playsOn = null;   // the timer that forgets it once the item plays again
 
   function show(name) {
     screen = name;
@@ -44,6 +49,9 @@
     document.body.classList.toggle("mode-video", name === "video");
     document.body.classList.toggle("mode-recipe", name === "recipe");
     if (name !== "video") { $("subtitle").hidden = true; }
+    // F44: the paused chip stands in the progress row of a reading or a post, before the time; no other screen has one.
+    const row = $(name).querySelector(".progress");
+    if (row) row.insertBefore($("paused"), row.firstChild);
   }
 
   function ask(type, extra) { return kit ? kit.ask(type, extra) : console.log("ask", type, extra); }
@@ -65,6 +73,58 @@
     // ui-highlight-word-underline: the phone's switch; off, a line under the sentence instead of the word.
     if (m.underline != null) { $("now").classList.toggle("vk-word-mode", m.underline !== false); $("postText").classList.toggle("vk-word-mode", m.underline !== false); }
     if (m.reducedMotion != null) document.body.classList.toggle("still", !!m.reducedMotion);
+    refit();
+  }
+
+  // F13: a text too long for its place is set smaller; if the smallest size is still too long, whole lines of it show and
+  // they move along with the spoken word, so nothing is heard that was not seen.
+  const READING_SIZES = [42, 38, 34, 30, 28];
+  const POST_SIZES = [42, 38, 34, 30, 26];
+  const AIR = 24; // between the title, the text and the progress row
+  const setSize = (box, px) => { box.style.fontSize = `calc(${px}px * var(--scale))`; };
+
+  /** Whole again, before it is measured. */
+  function unroll(box) {
+    box.classList.remove("moves"); box.style.maxHeight = "";
+    if (box.firstElementChild) box.firstElementChild.style.transform = "";
+  }
+
+  /** As many whole lines as the height takes; followSpoken moves the text behind them. */
+  function roll(box, height) {
+    const line = parseFloat(getComputedStyle(box).lineHeight);
+    const rows = Math.max(1, Math.floor((height + 1) / line));
+    box.classList.add("moves"); box.style.maxHeight = `${rows * line}px`;
+    return { inner: box.firstElementChild, line, rows, lines: Math.round(box.firstElementChild.offsetHeight / line), top: 0 };
+  }
+
+  /** Keeps the spoken word on the second line shown. el is the word, or a sentence without word times and how far in it (0 to 1) the voice is. */
+  function followSpoken(r, el_, part) {
+    if (!r || !el_) return;
+    const y = el_.offsetTop + (part == null ? Math.min(el_.offsetHeight, r.line) / 2 : Math.min(0.999, Math.max(0, part)) * el_.offsetHeight);
+    const top = Math.max(0, Math.min(r.lines - r.rows, Math.floor(y / r.line) - 1));
+    if (top === r.top) return;
+    r.top = top;
+    r.inner.style.transform = `translateY(${-top * r.line}px)`;
+  }
+
+  /** How far the voice is in a sentence (or a word) at t, 0 to 1. */
+  const partOf = (s, t) => (s.end > s.start ? (t - s.start) / (s.end - s.start) : 0);
+
+  function refit() { fitReading(); fitPost(); }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
+
+  // F36: the phone's status (a reading, a thread) and controls (a video) say why it stands paused; each one counts anew.
+  const pausedWords = () => (stoppedBy === "sleep" ? "Stopped by the sleep timer" : "Paused");
+  function stopReason(m) {
+    stoppedBy = m.stoppedBy || null;
+    $("pausedWords").textContent = pausedWords();
+    document.body.classList.toggle("slept", stoppedBy === "sleep");
+  }
+  /** Playing again for 3 s ends the reason, if the phone sends no word of it; the player may still say "playing" just after the timer's stop. */
+  function onPaused(p) {
+    paused = p;
+    if (p) { clearTimeout(playsOn); playsOn = null; } // said again and again while it plays: the first one counts
+    else if (stoppedBy && !playsOn) playsOn = setTimeout(() => { playsOn = null; stopReason({}); }, 3000);
   }
 
   // ---- reading ------------------------------------------------------------------------------------------------------
@@ -75,6 +135,7 @@
     settings(m);
     $("title").textContent = m.title || "";
     $("site").textContent = m.site || "";
+    fitReading(); // a title of two lines leaves less room
     shownSentence = -2;
     // An outline with nothing to read yet (a cast just started, or a new item after the end): "Starting <title>".
     if (screen !== "reading") showStarting(m.title);
@@ -107,7 +168,8 @@
     const now_ = $("now");
     if (si < 0) {
       // No sentence times: the chunk's text, still.
-      now_.textContent = text; words = []; $("before").textContent = ""; $("after").textContent = "";
+      now_.replaceChildren(el("div", "inner", text)); words = []; $("before").textContent = ""; $("after").textContent = "";
+      fitReading();
       return;
     }
     const s = sents[si];
@@ -118,12 +180,38 @@
     words = built.words;
     $("before").textContent = si > 0 ? slice(sents[si - 1]) : "";
     $("after").textContent = si + 1 < sents.length ? slice(sents[si + 1]) : "";
+    fitReading();
+  }
+
+  /** F13: the largest size at which the sentence is seen whole. The one after it gives way first, then the one before. */
+  function fitReading() {
+    if (screen !== "reading" || !chunk) return;
+    const box = $("lines"), now_ = $("now"), before = $("before"), after = $("after");
+    readRoll = null; unroll(now_);
+    const fits = () => {
+      const on = [before, now_, after].filter((e) => e.offsetHeight > 0);
+      if (!on.length) return true;
+      const last = on[on.length - 1];
+      return last.offsetTop + last.offsetHeight - on[0].offsetTop <= box.clientHeight - AIR;
+    };
+    for (const px of READING_SIZES) {
+      setSize(now_, px);
+      for (const around of [2, 1, 0]) {
+        before.hidden = around < 1; after.hidden = around < 2;
+        if (fits()) return;
+      }
+    }
+    readRoll = roll(now_, box.clientHeight - AIR);
   }
 
   function markWord(t) {
     let wi = -1;
     for (let i = 0; i < words.length; i++) if (words[i].start <= t && t < words[i].end + 60) wi = i;
     words.forEach((w, i) => w.el.classList.toggle("now", i === wi));
+    if (!readRoll) return;
+    if (words.length) followSpoken(readRoll, wi >= 0 ? words[wi].el : null);
+    // No word times: as far down the text as the voice is in the sentence, or in the whole chunk.
+    else followSpoken(readRoll, readRoll.inner, shownSentence >= 0 ? partOf(sents[shownSentence], t) : t / 1000 / ($("player").duration || Infinity));
   }
 
   let lastSecond = -1;
@@ -150,6 +238,7 @@
     settings(m);
     $("headline").textContent = m.headline || "";
     $("author").textContent = m.author || "";
+    renderAvatar(m.avatar);
     $("live").hidden = !m.live;
     const text = m.text || "";
     const sourced = (m.sentences || []).filter((s) => s.from != null && s.to != null);
@@ -157,7 +246,6 @@
     postSpans = built.spans;
     postWords = built.words;
     $("postText").replaceChildren(built.el);
-    $("postText").classList.toggle("small", text.length > 420);
     renderSide(m);
     postEmbeds = embedSpans(m);
     const note = m.note || "";
@@ -166,6 +254,28 @@
     threadBar(m.index, m.total);
     behind(m.behindPosts);
     show("post");
+    fitSide(); // the first post is laid out only now
+    fitPost();
+  }
+
+  /** F34: the author's picture beside the name, once it is here. No address (or one that isn't https), or no picture there: the name alone. */
+  function renderAvatar(url) {
+    const img = $("avatar");
+    if (!/^(https:|data:image\/)/.test(url || "")) { img.hidden = true; img.removeAttribute("src"); return; }
+    if (img.getAttribute("src") === url) return; // the thread's next post: the picture stays
+    img.hidden = true;
+    img.onload = () => { img.hidden = false; };
+    img.onerror = () => { img.hidden = true; };
+    img.src = url;
+  }
+
+  /** F13, for a post: 42 px down to 26, then it moves along with the spoken word. */
+  function fitPost() {
+    if (screen !== "post" || !post) return;
+    const box = $("postText"), room = box.parentElement.clientHeight - AIR;
+    postRoll = null; unroll(box);
+    for (const px of POST_SIZES) { setSize(box, px); if (box.firstElementChild.offsetHeight <= room) return; }
+    postRoll = roll(box, room);
   }
 
   /**
@@ -175,7 +285,7 @@
   function renderSide(m) {
     const img = (m.images || [])[0];
     $("photo").hidden = !img;
-    if (img) { $("photoImg").src = img.url; $("photoImg").alt = img.alt || ""; }
+    if (img) { $("photoImg").onload = fitSide; $("photoImg").src = img.url; $("photoImg").alt = img.alt || ""; }
     const terms = m.glossary || [];
     const dl = $("glossary");
     dl.replaceChildren();
@@ -228,7 +338,8 @@
     if (screen !== "post" || side.hidden) return;
     const names = $("glossary").children; // a dt and a dd each
     const count = names.length / 2;
-    const full = () => side.scrollHeight > side.clientHeight + 1;
+    const info = $("info"); // it shrinks inside the column and hides its own overflow, so the column alone never looks full
+    const full = () => side.scrollHeight > side.clientHeight + 1 || info.scrollHeight > info.clientHeight + 1;
     const keep = (n) => {
       for (let i = 0; i < names.length; i++) names[i].hidden = i >= n * 2;
       $("termsMore").hidden = n >= count;
@@ -245,7 +356,11 @@
   }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitSide());
 
-  function behind(posts) { $("postBehind").textContent = posts > 0 ? `${posts} behind live` : ""; }
+  /** F39: "6 posts left"; only a thread that is live now has a live edge to be behind. */
+  function behind(posts) {
+    const words = post && post.live ? `${posts} behind live` : `${posts} ${posts === 1 ? "post" : "posts"} left`;
+    $("postBehind").textContent = posts > 0 ? words : "";
+  }
 
   /** The author's thread as one segment per post (at most 30), the one being read in the accent. */
   function threadBar(index, total) {
@@ -264,6 +379,10 @@
     let wi = -1;
     for (let i = 0; i < postWords.length; i++) if (postWords[i].start <= t && t < postWords[i].end + 60) wi = i;
     postWords.forEach((w, i) => w.el.classList.toggle("now", i === wi));
+    if (postRoll && si >= 0) {
+      if (postSpans[si].words.length) followSpoken(postRoll, wi >= 0 ? postWords[wi].el : null);
+      else followSpoken(postRoll, postSpans[si].el, partOf(postSpans[si], t));
+    }
     // A card or quote is lit while its sentence is read, and a moment after (as the sentence's own tint lingers).
     postEmbeds.forEach((e) => e.el.classList.toggle("lit", t >= e.start && t < e.end + 200));
   }
@@ -382,21 +501,61 @@
     if (screen !== "video") return;
     const up = controlsUp();
     $("controls").hidden = !up;
+    document.body.classList.toggle("controls-up", up); // a touch display's Play comes and goes with them
     if (!up) return;
     const d = controlsData;
     const live = d.live != null ? !!d.live : vid.live;
     const b = document.body.classList;
-    const state = d.state || (b.contains("vk-paused-held") ? "Paused" : b.contains("vk-waiting-held") ? "Buffering" : "Playing");
+    const state = d.state && d.state !== "Paused" ? d.state : (d.state || b.contains("vk-paused-held") ? pausedWords() : b.contains("vk-waiting-held") || (film && film.state === "loading") ? "Buffering" : "Playing");
     $("vstate").textContent = state;
-    const pos = d.positionMs != null ? d.positionMs : now();
-    $("vtime").textContent = live ? "Live" : d.durationMs ? VediKit.clock(d.durationMs / 1000) : VediKit.clock(pos / 1000);
-    $("vfill").style.width = `${live ? 100 : d.durationMs ? Math.min(100, Math.max(0, pos / d.durationMs * 100)) : 0}%`;
+    const pos = d.positionMs != null ? d.positionMs : film && film.ready ? $("player").currentTime * 1000 : now();
+    // The phone sends no length: the player's own then.
+    const own = $("player").duration * 1000;
+    const total = d.durationMs || (isFinite(own) ? own : 0);
+    $("vtime").textContent = live ? "Live" : VediKit.clock(pos / 1000) + (total ? ` of ${VediKit.clock(total / 1000)}` : "");
+    $("vfill").style.width = `${live ? 100 : total ? Math.min(100, Math.max(0, pos / total * 100)) : 0}%`;
   }
 
+  // F5 (PROTOCOL.md, videoState): the phone hears what the film really does. Cast goes on saying "playing" and counting while
+  // the TV stands still, so the word here goes by the video element's own time: it says "loading" while that doesn't move.
+  const REPORT_MS = 2000;  // how often, without a change
+  const STILL_MS = 750;    // this long at one time is standing still
+
+  /** A video's LOAD, or what is loaded when it is one: the reports are about it from now on. */
+  function filmIs(kind, id, ready) {
+    if (kind !== "video" || !id) film = null;
+    else film = { id, ready, at: 0, movedAt: 0, state: null, sentAt: 0 };
+  }
+  // Until the new film's own data is here the element may still have the time of the one before.
+  $("player").addEventListener("loadedmetadata", () => { if (film) film.ready = true; });
+
+  function reportFilm() {
+    if (!film || !kit || !kit.player || kit.hasLeft()) return;
+    const v = $("player"), t = Date.now();
+    let state = "loading", at = 0;
+    if (film.ready) {
+      if (v.ended || kit.playerState() === "IDLE") return; // over, or stopped: Cast says that
+      at = v.currentTime * 1000;
+      if (Math.abs(at - film.at) > 1) film.movedAt = t;
+      film.at = at;
+      if (film.movedAt && kit.playerState() === "PAUSED") { state = "paused"; film.movedAt = t; }
+      else if (!v.seeking && t - film.movedAt < STILL_MS) state = "playing";
+    }
+    if (state === film.state && t - film.sentAt < REPORT_MS) return;
+    film.state = state; film.sentAt = t;
+    const m = { id: film.id, state, positionMs: Math.round(at) };
+    if (film.ready && isFinite(v.duration)) m.durationMs = Math.round(v.duration * 1000);
+    ask("videoState", m);
+  }
+  setInterval(reportFilm, 250);
+
   function raiseControls() { controlsUntil = Date.now() + 5000; drawControls(); }
+  // A touch display has no remote: a tap on the video raises the controls (and Play with them), as any key does.
+  document.addEventListener("click", () => { if (screen === "video") raiseControls(); });
 
   function onControls(m) {
     controlsData = m;
+    stopReason(m);
     if (m.show === false) controlsUntil = 0;
     else if (m.show) controlsUntil = Date.now() + 5000;
     drawControls();
@@ -411,8 +570,11 @@
 
   // ---- the end, starting, the loop ----------------------------------------------------------------------------------
 
+  let caughtUp = false; // the end screen says "You're caught up": the thread goes on, and so does the remote (onKey)
+
   /** ui-tv-end: the end screen; the waiting screen after 5 minutes (the kit's rest). */
   function renderEnd(label, title, nextLabel, next, hint) {
+    caughtUp = false;
     $("endLabel").textContent = label;
     $("endTitle").textContent = title || "";
     $("endNext").hidden = !next;
@@ -445,7 +607,8 @@
     switch (m.type) {
       case "doc":
         // A recipe's reading has its doc too; the recipe view draws the recipe message, not the outline (PA-239).
-        if (loadedKind === "recipe") heldDoc = m; else renderDoc(m);
+        // Drawn, it is the newest: a doc still held from the recipe before it must not be drawn over it.
+        if (loadedKind === "recipe") heldDoc = m; else { heldDoc = null; renderDoc(m); }
         break;
       case "recipe": renderRecipe(m); break;
       case "chunk": {
@@ -457,11 +620,12 @@
       }
       case "post": renderPost(m); break;
       case "status":
+        stopReason(m);
         // A thread's status carries a total; a reading's the pause and the voicing.
-        if (m.total != null) { if (post) { threadBar(post.index, m.total); behind(m.behindPosts); } if (m.speed != null) settings(m); }
+        if (m.total != null) { if (post) { threadBar(post.index, m.total); behind(m.behindPosts); } settings(m); }
         else { settings(m); if (kit) { kit.setPaused(!!m.paused); kit.setWaiting(!!m.voicing); } }
         break;
-      case "caughtUp": settings(m); renderEnd("You're caught up", m.headline, "Latest post", m.latest, "The next post plays here when it comes."); break;
+      case "caughtUp": settings(m); renderEnd("You're caught up", m.headline, "Latest post", m.latest, "The next post plays here when it comes."); caughtUp = true; break;
       case "end":
         // The recipe stays on its step: the reading of a step finishing is not the end of cooking; the phone's Stop ends the cast.
         if (loadedKind === "recipe") break;
@@ -483,7 +647,8 @@
   // ---- input: TV remote keys (the kit names them, one per press, at most every 0.7 s), smart display touch ---------
 
   /**
-   * ui-tv-remote-keys: reading and a post: Left/Right step (a sentence, a post), OK and Play/Pause play or pause. Video:
+   * ui-tv-remote-keys: reading, a post and a recipe: Left/Right step (a sentence, a post, a step of the recipe: F11, the
+   * phone answers with the new step), OK and Play/Pause play or pause. Video:
    * OK and Play/Pause play or pause and raise the controls, Left/Right skip 10 s back and forward, any other key raises the
    * controls. Back is the kit's (stopOnLeave): it asks first, then stops casting.
    */
@@ -497,9 +662,9 @@
       else if (k === "right" || k === "forward") ask("seek", { by: 10000 });
       return;
     }
-    // A recipe: the phone steps; OK and Play/Pause play or pause the voice (the paused chip is not drawn here).
-    if (screen === "recipe") { if (toggle) ask("toggle"); return; }
-    if (screen !== "reading" && screen !== "post") return;
+    // Caught up with a live thread (PA-558): Left plays the last post again, OK stops or resumes the wait, as on the post itself.
+    if (screen === "end" && caughtUp) { if (toggle) ask("toggle"); else if (k === "left" || k === "previous" || k === "rewind") ask("previous"); return; }
+    if (screen !== "reading" && screen !== "post" && screen !== "recipe") return;
     if (k === "right" || k === "next" || k === "forward") ask("next");
     else if (k === "left" || k === "previous" || k === "rewind") ask("previous");
     else if (toggle) ask("toggle");
@@ -512,6 +677,7 @@
     lastSecond = -1;
     const kind = kindOf(media);
     loadedKind = kind;
+    if (!film || film.id !== id || kind !== "video") filmIs(kind, id, $("player").readyState >= 1);
     // A reading's doc that came while a recipe was loaded is drawn now that a reading is.
     if (kind !== "recipe" && heldDoc) { const d = heldDoc; heldDoc = null; if (kind === "reading") renderDoc(d); }
     if (kind !== mode) { mode = kind; chunk = null; post = null; if (kind !== "video") showStarting(mediaTitle(media)); }
@@ -549,6 +715,7 @@
     onLoading: (media) => {
       const kind = kindOf(media);
       loadedKind = kind;
+      filmIs(kind, media && media.customData && media.customData.mediaId, false);
       if (screen === "idle" || screen === "end" || kind !== mode) { mode = kind; showStarting(mediaTitle(media)); }
     },
     onKey: onKey,
@@ -558,17 +725,24 @@
       if (m.reducedMotion != null) document.body.classList.toggle("still", !!m.reducedMotion);
       if (m.discreet) { vid.discreet = true; drawVideoNames(); }
     },
-    onPaused: (p) => { paused = p; },
+    onPaused: onPaused,
+    onTouch: refit, // the buttons take room from the text
     onPhoneLost: (on) => { $("lost").hidden = !on; },
     // The phone is gone (or the end screen has sat 5 minutes): the waiting screen, ready for the next cast.
     onRest: () => {
-      doc = null; chunk = null; post = null; recipe = null; heldDoc = null; loadedKind = null; mode = null; sents = []; words = [];
+      doc = null; chunk = null; post = null; recipe = null; heldDoc = null; loadedKind = null; film = null; mode = null; sents = []; words = [];
       $("now").replaceChildren(); $("lost").hidden = true; show("idle");
     },
     // Lost contact matters while something is playing or about to, not on the waiting or end screen.
     watching: () => screen === "reading" || screen === "post" || screen === "recipe" || screen === "video" || screen === "starting",
     // A browser with ?preview=: the kit calls this before start() returns, so the page takes the kit here.
-    preview: (state, k) => { kit = k; preview(state); }
+    // &paused=1 draws any state while the player stands paused, &sleep=1 while the sleep timer stopped it.
+    preview: (state, k) => {
+      kit = k; preview(state);
+      const slept = params.get("sleep") === "1";
+      if (slept) stopReason({ stoppedBy: "sleep" });
+      if (slept || params.get("paused") === "1") kit.setPaused(true);
+    }
   });
   requestAnimationFrame(tick);
 
@@ -583,6 +757,15 @@
       show("video");
       if (state === "video") onMessage({ type: "subtitle", text: "Crews are treating main roads ahead of the evening commute." });
       else { previewControls = true; kit.setPaused(true); controlsData = { state: "Paused", live: true }; }
+      drawControls();
+      return;
+    }
+    // film: one with a length, playing, the controls up for a moment (F33).
+    if (state === "film") {
+      $("fake").hidden = false;
+      onMessage({ type: "video", title: "Big Buck Bunny", site: "commons.wikimedia.org", live: false });
+      show("video");
+      previewControls = true; controlsData = { positionMs: 43000, durationMs: 634000 };
       drawControls();
       return;
     }
@@ -612,9 +795,11 @@
       return onMessage(base);
     }
     if (state === "videoend") { onMessage({ type: "video", title: "Winter storm coverage across the region", site: "Riverside News 8", live: false }); show("video"); return onMessage({ type: "end" }); }
-    if (state === "post" || state === "photo" || state === "cards" || state === "cardlit" || state === "quotelit") {
+    if (state === "post" || state === "photo" || state === "cards" || state === "cardlit" || state === "quotelit" || state === "postlong" || state === "postold") {
       const a = "The state grant came through this morning.";
-      const b = "Construction on the trail extension can start in the spring, and the first mile opens by summer.";
+      // postlong (F13): as long as a Bluesky post can be, beside its cards.
+      const b = state === "postlong" ? "Construction on the trail extension can start in the spring, the first mile opens by summer, the bridge at Mill Street follows in the autumn, and the county has asked everyone who lives along the east bank to come and look at the plans on Thursday evening at the old boathouse."
+        : "Construction on the trail extension can start in the spring, and the first mile opens by summer.";
       const text = `${a} ${b}`;
       const ws = [];
       let t = 3000;
@@ -627,7 +812,7 @@
       previewAt = 5200;
       const sentences = [{ start: 0, end: 2800, from: 0, to: a.length, words: [] }, { start: 3000, end: t, from: a.length + 1, to: text.length, words: ws }];
       const lit = state === "cardlit" || state === "quotelit";
-      const extra = state === "cards" || lit ? { glossary: [{ short: "BOS", long: "Board of Supervisors", inPost: true }, { short: "DOT", long: "Department of Transportation" }, { short: "TIF", long: "Tax increment financing" }],
+      const extra = state === "cards" || state === "postlong" || lit ? { glossary: [{ short: "BOS", long: "Board of Supervisors", inPost: true }, { short: "DOT", long: "Department of Transportation" }, { short: "TIF", long: "Tax increment financing" }],
         link: { title: "Council approves riverfront trail extension", domain: "riversideledger.com" },
         quote: { author: "Riverside Ledger", text: "The first mile opens by summer, with the rest to follow once the state grant clears." } } : state === "photo" ? { images: [{ url: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="260" height="260"><rect width="260" height="260" fill="#2C3D50"/><circle cx="130" cy="110" r="46" fill="#5CB8FF"/></svg>'), alt: "The river trail" }] } : {};
       // PA-212: the post's text is read first, then the link card's sentence and the quote's, each lighting its card.
@@ -639,7 +824,11 @@
           { start: end + 3400, end: end + 8200, say: "Quoting Riverside Ledger: The first mile opens by summer, with the rest to follow once the state grant clears.", embed: true });
         previewAt = state === "cardlit" ? end + 1700 : end + 5800;
       }
-      return onMessage(Object.assign({ type: "post", id: "p3", headline: "Riverside trail update", author: "Riverside Ledger", index: 3, total: 8, live: true, text,
+      // postold (F39, F34): a thread that is over, by an author whose picture the phone hasn't.
+      if (state === "postold") Object.assign(extra, { live: false, behindPosts: 5, avatar: null });
+      return onMessage(Object.assign({ type: "post", id: "p3", headline: "Riverside trail update", author: "Riverside Ledger",
+        avatar: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30"><rect width="30" height="30" fill="#3A6E99"/><path d="M0 21q7.500-6 15 0t15 0v9H0z" fill="#CCE6FF"/></svg>'),
+        index: 3, total: 8, live: true, text,
         sentences,
         speed: Number(params.get("speed") || 1.25), behindPosts: 2, scale: Number(params.get("scale") || 1), underline: params.get("underline") !== "0" }, extra));
     }
@@ -650,7 +839,11 @@
     if (params.get("underline") === "0") d.underline = false;
     onMessage(d);
     const a = "The proposal ends a debate that began with a 2024 petition from residents on the east bank.";
-    const b = "Construction is expected to start in the spring, pending a state grant.";
+    // readinglong and readinglonger (F13): a sentence that needs the smaller type, and one that has to move along too.
+    const longer = ", and it asked the city to hear the families on the east bank first, to count the trees that would have to go, to keep the old boathouse and its landing, to write down who pays when the river is high, to light the path without lighting the water, and to come back with all of it";
+    const b = state === "readinglong" ? "On April 13 the commission certified the project proposals, including memorial perimeters, the historical significance of the memorial, the competition, the plan for the land along the river, the parking on the east side, the footbridge, the lighting, the new trees, and a budget of thirty million dollars."
+      : state === "readinglonger" ? `On April 13 the commission certified the project proposals, including memorial perimeters, the historical significance of the memorial, the competition, and a budget of thirty million dollars${longer}${longer.replace("the city", "the county")} before the summer ends.`
+      : "Construction is expected to start in the spring, pending a state grant.";
     const c = "Two council members asked for a lighting study before the vote, which the city has agreed to commission.";
     const text = `${a} ${b} ${c}`;
     const bFrom = a.length + 1;

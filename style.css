@@ -39,14 +39,20 @@ audio { display: none; }
 .site { font-size: calc(18px * var(--scale)); color: var(--secondary); }
 .title { margin: 26px 0 0; max-width: 640px; font-family: var(--body); font-size: calc(30px * var(--scale)); line-height: 1.2; font-weight: 600; color: var(--ink);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.lines { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; font-family: var(--display); overflow: hidden; }
-.dim { margin: 0; font-size: calc(24px * var(--scale)); line-height: 1.4; color: #7C828D; font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.lines { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; font-family: var(--display); overflow: hidden; margin: 0 -6px; padding: 0 6px; }
+.dim { flex: none; margin: 0; font-size: calc(24px * var(--scale)); line-height: 1.4; color: #7C828D; font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 .before { -webkit-line-clamp: 2; margin-bottom: 16px; }
 .after { -webkit-line-clamp: 1; margin-top: 16px; }
 .before:empty, .after:empty { display: none; }
-.now { margin: 0; font-size: calc(42px * var(--scale)); line-height: 1.32; font-weight: 500; color: var(--ink); max-height: 5.3em; overflow: hidden; }
+/* By its id: the spoken sentence and word are .now too, in a post as well. The page's fitReading sets the size (42 px down to 28, F13); 6 px at the sides for the tint, which starts before the text. */
+#now { flex: none; margin: 0 -6px; padding: 0 6px; font-size: calc(42px * var(--scale)); line-height: 1.32; font-weight: 500; color: var(--ink); overflow: hidden; }
+/* F13: still too long at the smallest size: whole lines show, and the text moves behind them with the spoken word. The tint
+   stays inside its line then, so no sliver of the next one shows. */
+#now .inner, .ptext .inner { position: relative; }
+.moves .inner { transition: transform 300ms ease; }
+@media (prefers-reduced-motion: reduce) { .moves .inner { transition: none; } }
 /* The sentence being said: Page Ally's tint on the whole sentence; the word is underlined by the kit. */
-.now .s { background: var(--spoken); border-radius: 8px; padding: 2px 6px; margin-left: -6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#now .s { background: var(--spoken); border-radius: 8px; padding: 2px 6px; margin-left: -6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .progress { display: flex; align-items: center; gap: 18px; font-size: calc(18px * var(--scale)); color: var(--secondary); }
 .progress .t { white-space: nowrap; }
 .track { flex: 1; height: 5px; border-radius: 3px; background: #262A31; overflow: hidden; }
@@ -54,18 +60,21 @@ audio { display: none; }
 .vk-speed.pill { padding: 4px 12px; border-radius: 14px; background: #262A31; color: var(--ink); font: 600 calc(18px * var(--scale)) / 1.2 var(--body); }
 
 /* A post */
-.right { display: inline-flex; align-items: center; gap: 16px; }
+/* F34: who is speaking, in the row with "Post 3 of 7"; a long name gives way to the count and the bar. */
+.avatar { flex: none; width: 30px; height: 30px; margin-right: -8px; border-radius: 50%; object-fit: cover; background: var(--surface); }
+.author { flex: 0 1 auto; min-width: 0; max-width: 30%; font: 600 calc(20px * var(--scale)) / 1.3 var(--body); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live { display: inline-block; padding: 4px 12px; border-radius: 14px; background: var(--live); color: #fff; font: 600 18px / 1.2 var(--body); letter-spacing: 0.04em; }
 .post .body { flex: 1; min-height: 0; display: flex; align-items: center; gap: 36px; overflow: hidden; }
 .ptext { flex: 1; font-family: var(--display); font-size: calc(34px * var(--scale)); line-height: 1.36; font-weight: 500; color: var(--ink); max-height: 100%; overflow: hidden; }
-.ptext.small { font-size: calc(26px * var(--scale)); }
 .ptext .s { color: #9EA1A8; border-radius: 6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; transition: background-color 120ms; }
 .ptext .s.now { background: var(--spoken); box-shadow: 0 0 0 4px var(--spoken); color: var(--ink); }
 .ptext .plain { color: #9EA1A8; }
+#now.moves .s { padding: 0 6px; }
+.ptext.moves .s.now { box-shadow: 4px 0 0 var(--spoken), -4px 0 0 var(--spoken); }
 .photo { margin: 0; flex: none; width: 260px; height: 260px; border-radius: 12px; overflow: hidden; background: var(--surface); }
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .note { margin: 0 0 14px; font-size: calc(18px * var(--scale)); color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.thread { flex: 1; display: flex; gap: 4px; }
+.thread { flex: 1; min-width: 120px; display: flex; gap: 4px; }
 .thread i { flex: 1; height: 5px; border-radius: 3px; background: #262A31; }
 .thread i.done { background: #3A6E99; }
 .thread i.now { background: var(--accent); }
@@ -89,9 +98,12 @@ body.sub-plain .subtitle { background: transparent; text-shadow: 0 0 6px #000, 0
 .vglyph svg { width: 40px; height: 40px; fill: #fff; }
 body.vk-paused-held .vglyph { display: inline-flex; }
 .vbottom { position: absolute; left: 36px; right: 36px; bottom: 32px; }
-.vtitle { margin: 0 0 12px; font: 600 30px / 1.2 var(--body); color: var(--ink); }
+.vtitle { margin: 0 0 12px; font: 700 30px / 1.2 var(--display); color: var(--ink); }
 .vrow { display: flex; align-items: center; gap: 16px; }
+/* The empty part is seen over a picture's dark foot: Web to TV's own bar has this track. */
+.vrow .track { background: rgba(242, 242, 240, 0.28); }
 .vstate { font-size: 18px; color: var(--tertiary); white-space: nowrap; }
+#vtime { font-family: var(--mono); }
 
 /* end */
 .end { padding: 38px 64px; display: flex; flex-direction: column; }
@@ -109,8 +121,15 @@ body.touch .reading, body.touch .post { padding-bottom: 130px; }
 /* L-07: the idle footer is the kit's: the TV's name at the left, "No history is kept on this TV" at the right, as the sisters have it. */
 /* Preview only: a gradient stands in for the picture. */
 #fake:not([hidden]) ~ #player { display: none !important; }
-/* The paused chip stands at the bottom left (the kit's place): the progress row gives it room, once the pause shows. */
-body.vk-paused-held .progress { padding-left: 100px; }
+/* F44: the paused chip stands in the progress row, in line with the time, not at the kit's place; nothing is said to be paused
+   while the phone is lost. */
+.progress .vk-paused-chip { position: static; flex: none; white-space: nowrap; }
+body.vk-lost .vk-paused-chip { display: none !important; }
+/* F36: "Stopped by the sleep timer" is long: in a thread's row it takes the place of the bar and the posts left. A touch display
+   shows it too: its Play button says that it is paused, not why. */
+body.slept.vk-paused-held #thread { visibility: hidden; min-width: 0; overflow: hidden; }
+body.slept.vk-paused-held #postBehind { display: none; }
+body.touch.slept.vk-paused-held .vk-paused-chip { display: inline-flex; }
 
 /* V-4: the side column of a post (Live Threads' D-117): a photo, the thread's abbreviations and the link and quote cards. */
 .pside { flex: none; width: 290px; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 18px; min-height: 0; overflow: hidden; }
@@ -129,7 +148,7 @@ body.vk-paused-held .progress { padding-left: 100px; }
 .card .t { font: 600 18px / 1.25 var(--body); color: var(--ink); }
 .card .d { font-size: 18px; line-height: 1.1; color: var(--secondary); }
 .card { box-shadow: 0 0 0 2px transparent; transition: box-shadow .25s ease, background-color .25s ease; }
-/* PA-212: the card or quote being read lights up (Live Threads' D-134), in this page's accent and spoken tint. (`lit`, not `now`: `.now` above is the reading's large sentence.) */
+/* PA-212: the card or quote being read lights up (Live Threads' D-134), in this page's accent and spoken tint. */
 .card.lit, .photo img.lit { box-shadow: 0 0 0 2px var(--accent); }
 .card.lit { background: var(--spoken); }
 .card.lit .q { color: var(--ink); }
@@ -138,7 +157,7 @@ body.vk-paused-held .progress { padding-left: 100px; }
 .discreetPill { display: inline-block; padding: 4px 14px; border-radius: 14px; background: #262A31; color: var(--ink); font: 600 18px / 1.2 var(--body); }
 
 /* A recipe (PA-239, board TV): the title and "Step N of M", one segment per step, the step large, "This step uses", "Next: ...",
-   the credit. The paused chip and the touch Previous/Next are off: the phone steps, and the voice is optional here. */
+   the credit. The paused chip is off: the voice is optional here. */
 .recipe { display: flex; flex-direction: column; padding: 38px 64px 34px; gap: 18px; }
 .rhead { display: inline-flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
 .rhead .disc { width: 26px; height: 26px; flex: none; }
@@ -163,5 +182,6 @@ body.still .segs i { transition: none; }
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .rcredit { flex: none; margin-left: auto; font-size: 18px; line-height: 1.3; color: var(--tertiary); white-space: nowrap; }
 body.mode-recipe .vk-paused-chip { display: none !important; }
-body.mode-recipe nav.vk-touch [data-ask="previous"], body.mode-recipe nav.vk-touch [data-ask="next"] { display: none; }
 body.touch .recipe { padding-bottom: 130px; }
+/* A video on a touch display: no Previous or Next (it has none), and Play only while the controls are up, so nothing stays over the picture. */
+body.mode-video nav.vk-touch [data-ask="previous"], body.mode-video nav.vk-touch [data-ask="next"], body.mode-video:not(.controls-up) nav.vk-touch { display: none; }

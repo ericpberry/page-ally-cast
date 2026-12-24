@@ -356,6 +356,7 @@
     /** A new start of an item the rest put away: a load, or (the phone still there) playing again. */
     function startedAgain(loading) {
       if (S.rested && (loading || S.rested.kind !== 'lost')) S.rested = null;
+      if (loading) S.endedFor = null; // the same item loaded again has an end of its own
     }
     function onMediaStatus(e) {
       var st = e && e.mediaStatus;
