@@ -126,6 +126,16 @@
     paused = p;
     if (p) { clearTimeout(playsOn); playsOn = null; } // said again and again while it plays: the first one counts
     else if (stoppedBy && !playsOn) playsOn = setTimeout(() => { playsOn = null; stopReason({}); }, 3000);
+    lostHelp();
+  }
+
+  /**
+   * Live Threads' LT-296: with the reading or the film paused, or a film stopped, Android puts the app to sleep after some minutes, and only
+   * opening it on the phone brings it back. While it plays or waits it stays awake, and so does the phone of a cook: then it is the Wi-Fi.
+   */
+  function lostHelp() {
+    const quiet = !!kit && (((screen === "reading" || screen === "post" || screen === "video") && kit.isPaused()) || (screen === "video" && !!kit.player && kit.playerState() === "IDLE"));
+    $("lostHelp").textContent = quiet ? "Open Page Ally on your phone to go on." : "Keep Page Ally open on the same Wi-Fi. It picks up again by itself.";
   }
 
   // ---- reading ------------------------------------------------------------------------------------------------------
@@ -729,7 +739,7 @@
     },
     onPaused: onPaused,
     onTouch: refit, // the buttons take room from the text
-    onPhoneLost: (on) => { $("lost").hidden = !on; },
+    onPhoneLost: (on) => { lostHelp(); $("lost").hidden = !on; },
     // The phone is gone (or the end screen has sat 5 minutes): the waiting screen, ready for the next cast.
     onRest: () => {
       doc = null; chunk = null; post = null; recipe = null; heldDoc = null; loadedKind = null; film = null; mode = null; sents = []; words = [];
