@@ -1,6 +1,6 @@
 // Page Ally's TV page (SPEC.md On the TV; boards 17a to 17d), on the family's TV page kit (kit/kit.js: the Cast start, the
 // last-sender ask (D-120), the 2 s finish hold (D-114), the keys, touch from the device's capabilities, the 960 x 540
-// stage, the heartbeat and phone lost, the 5-minute rest). One page for what the phone casts: a page read aloud
+// stage, the heartbeat and phone lost, the 5-minute rest; the words being read, the end page and the waiting page). One page for what the phone casts: a page read aloud
 // ("reading", Page Reader's messages), a Bluesky post and its thread ("post", Live Threads' messages) and a video
 // ("video"). The messages, on urn:x-cast:com.vediapps.pageally, are in receiver/PROTOCOL.md; the reading and post
 // shapes are the ported TvMessages.kt classes of :reader and :thread, unchanged. ES2017 only (old Cast firmware).
@@ -27,14 +27,7 @@
   let speed = 1;
   let doc = null;       // reading: the last doc message
   let chunk = null;     // reading: the chunk being shown
-  let sents = [];       // reading: the chunk's sentences [{ start, end, from, to, words }]
-  let shownSentence = -2;
-  let words = [];       // the words of the sentence on screen: [{ el, start, end }]
-  let readRoll = null;  // reading, F13: a sentence too long for its box, moved along by followSpoken (null: it fits)
-  let postRoll = null;  // the same for a post's text
   let post = null;      // post: the last post message
-  let postSpans = [];
-  let postWords = [];
   let postEmbeds = []; // [{ el, start, end }]: the card, quote or photo a sentence reads from (D-134)
   let vid = { title: "", site: "", live: false, discreet: false };   // video: the last video message
   let filmTitle = "";       // video: the loaded one's title, for a message without one
@@ -43,6 +36,18 @@
   let paused = false;
   let stoppedBy = null; // F36: "sleep" while what is on stands paused by the phone's sleep timer
   let playsOn = null;   // the timer that forgets it once the item plays again
+  let ending = null;    // the end screen's content as last drawn: shown again when what OK asked for doesn't come
+  let caughtUp = false; // the end screen says "You're caught up": the thread goes on, and so does the remote (onKey)
+
+  // The words being read (FAM-236): the kit sets them as large as the room allows, marks the sentence and its word, and moves a long one along.
+  const read = VediKit.reader("text");
+  const reads = VediKit.reader("postText", { all: true }); // a post: as many of its sentences as fit
+  // The end, with what Page Ally would play next (FAM-237): OK, or a tap, asks the phone for it. Nothing starts by itself.
+  const end = VediKit.endPage("endBox", {
+    onPlay: (item) => { ask("play", { id: item.id }); showStarting(item.title); },
+    onBack: () => { if (screen === "starting" && ending) showEnd(ending); }
+  });
+  const waiting = VediKit.waitingPage("idle", { app: "Page Ally" });
 
   function show(name) {
     screen = name;
@@ -66,53 +71,15 @@
 
   /** What the messages carry about looks: the speed, the TV text size, the underline switch, reduced motion. */
   function settings(m) {
-    if (m.speed != null && isFinite(Number(m.speed))) { speed = Number(m.speed) || speed; if (kit) kit.setSpeed(speed); }
+    if (m.speed != null && isFinite(Number(m.speed))) { speed = Number(m.speed) || speed; if (kit) kit.setSpeed(speed); lastSecond = -1; }
     // ui-tv-text-size: Small, Medium, Large from the phone's "Text on TV" (0.85, 1, 1.2).
     if (m.scale != null && isFinite(Number(m.scale))) {
       document.documentElement.style.setProperty("--scale", String(Math.min(1.5, Math.max(0.75, Number(m.scale)))));
     }
     // ui-highlight-word-underline: the phone's switch; off, a line under the sentence instead of the word.
-    if (m.underline != null) { $("now").classList.toggle("vk-word-mode", m.underline !== false); $("postText").classList.toggle("vk-word-mode", m.underline !== false); }
+    if (m.underline != null) { read.wordMode(m.underline !== false); reads.wordMode(m.underline !== false); }
     if (m.reducedMotion != null) document.body.classList.toggle("still", !!m.reducedMotion);
-    refit();
   }
-
-  // F13: a text too long for its place is set smaller; if the smallest size is still too long, whole lines of it show and
-  // they move along with the spoken word, so nothing is heard that was not seen.
-  const READING_SIZES = [42, 38, 34, 30, 28];
-  const POST_SIZES = [42, 38, 34, 30, 26];
-  const AIR = 24; // between the title, the text and the progress row
-  const setSize = (box, px) => { box.style.fontSize = `calc(${px}px * var(--scale))`; };
-
-  /** Whole again, before it is measured. */
-  function unroll(box) {
-    box.classList.remove("moves"); box.style.maxHeight = "";
-    if (box.firstElementChild) box.firstElementChild.style.transform = "";
-  }
-
-  /** As many whole lines as the height takes; followSpoken moves the text behind them. */
-  function roll(box, height) {
-    const line = parseFloat(getComputedStyle(box).lineHeight);
-    const rows = Math.max(1, Math.floor((height + 1) / line));
-    box.classList.add("moves"); box.style.maxHeight = `${rows * line}px`;
-    return { inner: box.firstElementChild, line, rows, lines: Math.round(box.firstElementChild.offsetHeight / line), top: 0 };
-  }
-
-  /** Keeps the spoken word on the second line shown. el is the word, or a sentence without word times and how far in it (0 to 1) the voice is. */
-  function followSpoken(r, el_, part) {
-    if (!r || !el_) return;
-    const y = el_.offsetTop + (part == null ? Math.min(el_.offsetHeight, r.line) / 2 : Math.min(0.999, Math.max(0, part)) * el_.offsetHeight);
-    const top = Math.max(0, Math.min(r.lines - r.rows, Math.floor(y / r.line) - 1));
-    if (top === r.top) return;
-    r.top = top;
-    r.inner.style.transform = `translateY(${-top * r.line}px)`;
-  }
-
-  /** How far the voice is in a sentence (or a word) at t, 0 to 1. */
-  const partOf = (s, t) => (s.end > s.start ? (t - s.start) / (s.end - s.start) : 0);
-
-  function refit() { fitReading(); fitPost(); }
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
 
   // F36: the phone's status (a reading, a thread) and controls (a video) say why it stands paused; each one counts anew.
   const pausedWords = () => (stoppedBy === "sleep" ? "Stopped by the sleep timer" : "Paused");
@@ -144,92 +111,35 @@
     mode = "reading";
     doc = m;
     settings(m);
+    end.arrived(); // what OK asked for is on its way, however long its first words take
     $("title").textContent = m.title || "";
-    $("site").textContent = m.site || "";
-    fitReading(); // a title of two lines leaves less room
-    shownSentence = -2;
+    drawMeta();
     // An outline with nothing to read yet (a cast just started, or a new item after the end): "Starting <title>".
     if (screen !== "reading") showStarting(m.title);
+  }
+
+  /** The line under the title. PA-944: in a forum thread the chunk says who wrote it, and whom they answer; the site stands after them. */
+  function drawMeta() {
+    const by = chunk && chunk.by, site = (doc && doc.site) || "";
+    const rest = [by && chunk.answers ? `answers ${chunk.answers}` : "", site].filter((x) => x).join(" · ");
+    $("meta").replaceChildren(...(by ? [el("b", null, by)] : []), document.createTextNode(by && rest ? ` · ${rest}` : rest));
   }
 
   function renderChunk(m) {
     mode = "reading";
     chunk = m;
     const ws = m.words || [];
-    sents = (m.sentences || []).map((s) => ({ start: s.start, end: s.end, from: s.from, to: s.to,
-      words: ws.filter((w) => w.from >= s.from && w.to <= s.to) }));
-    shownSentence = -2;
+    read.set(m.text, (m.sentences || []).map((s) => ({ start: s.start, end: s.end, from: s.from, to: s.to,
+      words: ws.filter((w) => w.from >= s.from && w.to <= s.to) })));
+    drawMeta();
     lastSecond = -1; // B-152: paused right after a jump, the clock stands in the second it was drawn in with the text before
     if (screen !== "reading") show("reading");
-    drawSentences(currentSentence(now()));
-  }
-
-  /** The spoken sentence: the last one started (the first before any). */
-  function currentSentence(t) {
-    let si = -1;
-    for (let i = 0; i < sents.length; i++) if (sents[i].start <= t) si = i;
-    return si < 0 && sents.length ? 0 : si;
-  }
-
-  /** The sentence being said, large with the tint and the word underline; the one before and after, dimmed. */
-  function drawSentences(si) {
-    if (si === shownSentence) return;
-    shownSentence = si;
-    const text = chunk.text || "";
-    const slice = (s) => text.slice(s.from, s.to);
-    const now_ = $("now");
-    if (si < 0) {
-      // No sentence times: the chunk's text, still.
-      now_.replaceChildren(el("div", "inner", text)); words = []; $("before").textContent = ""; $("after").textContent = "";
-      fitReading();
-      return;
-    }
-    const s = sents[si];
-    const built = VediKit.spokenText(slice(s), [{ start: s.start, end: s.end, from: 0, to: s.to - s.from,
-      words: s.words.map((w) => ({ start: w.start, end: w.end, from: w.from - s.from, to: w.to - s.from })) }]);
-    built.spans.forEach((sp) => sp.el.classList.add("now"));
-    now_.replaceChildren(built.el);
-    words = built.words;
-    $("before").textContent = si > 0 ? slice(sents[si - 1]) : "";
-    $("after").textContent = si + 1 < sents.length ? slice(sents[si + 1]) : "";
-    fitReading();
-  }
-
-  /** F13: the largest size at which the sentence is seen whole. The one after it gives way first, then the one before. */
-  function fitReading() {
-    if (screen !== "reading" || !chunk) return;
-    const box = $("lines"), now_ = $("now"), before = $("before"), after = $("after");
-    readRoll = null; unroll(now_);
-    const fits = () => {
-      const on = [before, now_, after].filter((e) => e.offsetHeight > 0);
-      if (!on.length) return true;
-      const last = on[on.length - 1];
-      return last.offsetTop + last.offsetHeight - on[0].offsetTop <= box.clientHeight - AIR;
-    };
-    for (const px of READING_SIZES) {
-      setSize(now_, px);
-      for (const around of [2, 1, 0]) {
-        before.hidden = around < 1; after.hidden = around < 2;
-        if (fits()) return;
-      }
-    }
-    readRoll = roll(now_, box.clientHeight - AIR);
-  }
-
-  function markWord(t) {
-    let wi = -1;
-    for (let i = 0; i < words.length; i++) if (words[i].start <= t && t < words[i].end + 60) wi = i;
-    words.forEach((w, i) => w.el.classList.toggle("now", i === wi));
-    if (!readRoll) return;
-    if (words.length) followSpoken(readRoll, wi >= 0 ? words[wi].el : null);
-    // No word times: as far down the text as the voice is in the sentence, or in the whole chunk.
-    else followSpoken(readRoll, readRoll.inner, shownSentence >= 0 ? partOf(sents[shownSentence], t) : t / 1000 / ($("player").duration || Infinity));
+    tickReading(now());
   }
 
   let lastSecond = -1;
   function tickReading(t) {
-    drawSentences(currentSentence(t));
-    markWord(t);
+    read.draw(t, $("player").duration * 1000);
     const sec = Math.floor(t / 1000);
     if (sec === lastSecond) return;
     lastSecond = sec;
@@ -252,12 +162,8 @@
     $("author").textContent = m.author || "";
     renderAvatar(m.avatar);
     $("live").hidden = !m.live;
-    const text = m.text || "";
-    const sourced = (m.sentences || []).filter((s) => s.from != null && s.to != null);
-    const built = VediKit.spokenText(text, sourced);
-    postSpans = built.spans;
-    postWords = built.words;
-    $("postText").replaceChildren(built.el);
+    // A sentence read from a card has no place in the text: while it is said its card is lit (embedSpans) and no words are marked.
+    reads.set(m.text, m.sentences);
     renderSide(m);
     postEmbeds = embedSpans(m);
     const note = m.note || "";
@@ -267,7 +173,7 @@
     behind(m.behindPosts);
     show("post");
     fitSide(); // the first post is laid out only now
-    fitPost();
+    tickPost(now());
   }
 
   /** F34: the author's picture beside the name, once it is here. No address (or one that isn't https), or no picture there: the name alone. */
@@ -279,15 +185,6 @@
     img.onload = () => { img.hidden = false; };
     img.onerror = () => { img.hidden = true; };
     img.src = url;
-  }
-
-  /** F13, for a post: 42 px down to 26, then it moves along with the spoken word. */
-  function fitPost() {
-    if (screen !== "post" || !post) return;
-    const box = $("postText"), room = box.parentElement.clientHeight - AIR;
-    postRoll = null; unroll(box);
-    for (const px of POST_SIZES) { setSize(box, px); if (box.firstElementChild.offsetHeight <= room) return; }
-    postRoll = roll(box, room);
   }
 
   /**
@@ -322,7 +219,7 @@
       card.append(el("div", "d", `Quoting ${m.quote.author}`), el("div", "q", m.quote.text));
       cards.append(card);
     }
-    $("pside").hidden = !img && !terms.length && !m.link && !m.quote;
+    VediKit.side("pside", !!(img || terms.length || m.link || m.quote));
     fitSide();
   }
 
@@ -384,17 +281,7 @@
   }
 
   function tickPost(t) {
-    let si = -1;
-    for (let i = 0; i < postSpans.length; i++) if (postSpans[i].start <= t) si = i;
-    if (si < 0 && postSpans.length) si = 0;
-    postSpans.forEach((s, i) => s.el.classList.toggle("now", i === si));
-    let wi = -1;
-    for (let i = 0; i < postWords.length; i++) if (postWords[i].start <= t && t < postWords[i].end + 60) wi = i;
-    postWords.forEach((w, i) => w.el.classList.toggle("now", i === wi));
-    if (postRoll && si >= 0) {
-      if (postSpans[si].words.length) followSpoken(postRoll, wi >= 0 ? postWords[wi].el : null);
-      else followSpoken(postRoll, postSpans[si].el, partOf(postSpans[si], t));
-    }
+    reads.draw(t, $("player").duration * 1000);
     // A card or quote is lit while its sentence is read, and a moment after (as the sentence's own tint lingers).
     postEmbeds.forEach((e) => e.el.classList.toggle("lit", t >= e.start && t < e.end + 200));
   }
@@ -420,14 +307,15 @@
   const RECIPE_SIZES = [48, 42, 38, 34, 30, 28];
 
   /**
-   * The step is as large as the room allows: 48 down to 28 (times the TV text size), then a line clamp with an ellipsis. The
-   * list of ingredients shows as many as fit, then "+N more".
+   * The step is as large as the room allows: 48 down to 28 (times the TV text size), then it ends at a whole word with an
+   * ellipsis (PA-791: a line clamp cut inside one, "anything els…"). The list of ingredients shows as many as fit, then "+N more".
    */
   function fitRecipe() {
     if (screen !== "recipe") return;
     const scale = Number(getComputedStyle(document.documentElement).getPropertyValue("--scale")) || 1;
     const text = $("rText"), main = $("rMain");
-    text.style.webkitLineClamp = ""; text.style.display = ""; text.style.webkitBoxOrient = "";
+    const step = (recipe && recipe.text) || "";
+    text.textContent = step;
     const full = () => main.scrollHeight > main.clientHeight + 1;
     let fitted = false;
     for (const px of RECIPE_SIZES) {
@@ -435,13 +323,16 @@
       if (!full()) { fitted = true; break; }
     }
     if (!fitted) {
-      const px = RECIPE_SIZES[RECIPE_SIZES.length - 1] * scale;
-      text.style.display = "-webkit-box"; text.style.webkitBoxOrient = "vertical";
-      for (let lines = 12; lines > 1; lines--) {
-        text.style.webkitLineClamp = String(lines);
-        if (!full()) break;
+      // The most whole words that fit with the ellipsis after them.
+      const words = step.split(" ");
+      let low = 1, high = words.length;
+      const cut = (n) => { text.textContent = `${words.slice(0, n).join(" ").replace(/[\s,;:.]+$/, "")}…`; };
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        cut(mid);
+        if (full()) high = mid - 1; else low = mid;
       }
-      text.style.fontSize = `${px}px`;
+      cut(low);
     }
     const items = $("rUsesList").children, count = items.length, side = $("rUses");
     if (side.hidden) return;
@@ -484,6 +375,7 @@
 
   function renderVideo(m) {
     mode = "video";
+    end.arrived();
     // L-13: a discreet cast has no title or site on the page, only the pill "Playing from a phone".
     vid = { title: m.discreet ? "" : m.title || filmTitle, site: m.discreet ? "" : m.site || "", live: !!m.live, discreet: !!m.discreet };
     if (m.subtitleScale != null) document.documentElement.style.setProperty("--sub-scale", String(Math.min(2, Math.max(0.5, Number(m.subtitleScale) || 1))));
@@ -582,23 +474,51 @@
 
   // ---- the end, starting, the loop ----------------------------------------------------------------------------------
 
-  let caughtUp = false; // the end screen says "You're caught up": the thread goes on, and so does the remote (onKey)
+  // The phone's icons for what an item is (the family's Globe, Document, Scan, Book, TextLines).
+  const KINDS = {
+    Web: "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0zM3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5z",
+    Pdf: "M6.5 3h7.5l4.5 4.5V21h-12zM14 3v4.5h4.5M9.5 12.5h5M9.5 16h5",
+    Scan: "M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 10h8M8 14h5",
+    Epub: "M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19",
+    Text: "M5 6h14M5 10.5h14M5 15h9"
+  };
+  KINDS.Docx = KINDS.Pdf;
 
-  /** ui-tv-end: the end screen; the waiting screen after 5 minutes (the kit's rest). */
-  function renderEnd(label, title, nextLabel, next, hint) {
-    caughtUp = false;
-    $("endLabel").textContent = label;
-    $("endTitle").textContent = title || "";
-    $("endNext").hidden = !next;
-    $("endNextLabel").textContent = nextLabel;
-    $("endNextTitle").textContent = next || "";
-    $("endHint").textContent = hint;
+  /**
+   * ui-tv-end: the end screen; the waiting screen after 5 minutes (the kit's rest). [next]: what Page Ally would play next, { id, title,
+   * line, icon }; without an id (an older app on the phone) it can only be chosen there, and the card has no ring.
+   */
+  function renderEnd(title, next) { showEnd({ label: "Finished", title: title || "", nextLabel: "Next", next: next && next.title ? next : null }); }
+
+  function showEnd(m) {
+    ending = m;
+    caughtUp = !!m.hint;
+    end.draw(m);
+    if (m.hint) {
+      // Caught up with something live: what was read last, and what happens by itself. Nothing to choose.
+      if (m.latest) $("endBox").append(el("p", "vk-label vk-next-label", m.latestLabel), el("p", "vk-end-line latest", m.latest));
+      $("endBox").append(el("p", "vk-end-hint", m.hint));
+    }
     show("end");
     if (kit) kit.restAfter("end");
   }
 
-  /** ui-tv-missing-states: nothing is on screen for the item yet: "Starting <title>". */
+  /** PA-558, and PA-945 for a live page's updates: read to the end of something that goes on. [item]: what comes next there, a "post" when the phone doesn't say. */
+  function renderCaughtUp(m) {
+    const item = m.item || "post";
+    showEnd({ label: "You're caught up", title: m.headline || "", latestLabel: `Latest ${item}`, latest: m.latest || "", hint: `The next ${item} plays here when it comes.` });
+  }
+
+  /**
+   * ui-tv-missing-states: nothing is on screen for the item yet: "Starting <title>". The phone has asked for something it has not named:
+   * the waiting page says "Getting the page…" (his 18: never before it has asked).
+   */
   function showStarting(title) {
+    if (!title && mode !== "video" && (screen === "idle" || screen === "starting")) {
+      waiting.getting("Getting the page…");
+      if (kit) kit.cancelRest();
+      return show("idle");
+    }
     $("startTitle").textContent = title && title !== DISCREET ? `Starting ${title}` : "Starting…";
     if (kit) kit.cancelRest();
     show("starting");
@@ -612,6 +532,9 @@
     if (k === "reading" || k === "post" || k === "video" || k === "recipe") return k;
     return media && /^video\//.test(media.contentType || "") ? "video" : (mode === "post" ? "post" : "reading");
   }
+
+  /** The end message's next item: its title, and from a phone that can be asked for it its id, kind and line. */
+  const nextOf = (m, title) => (title ? { id: m.nextId || null, title, line: m.nextLine || "", icon: KINDS[m.nextKind] || KINDS.Text } : null);
 
   function onMessage(m) {
     if (!m || !m.type) return;
@@ -637,18 +560,17 @@
         if (m.total != null) { if (post) { threadBar(post.index, m.total); behind(m.behindPosts); } settings(m); }
         else { settings(m); if (kit) { kit.setPaused(!!m.paused); kit.setWaiting(!!m.voicing); } }
         break;
-      case "caughtUp": settings(m); renderEnd("You're caught up", m.headline, "Latest post", m.latest, "The next post plays here when it comes."); caughtUp = true; break;
+      case "caughtUp": settings(m); renderCaughtUp(m); break;
       case "end":
         // The recipe stays on its step: the reading of a step finishing is not the end of cooking; the phone's Stop ends the cast.
         if (loadedKind === "recipe") break;
         if (m.headline != null || m.threads != null) {
           settings(m);
-          const other = (m.threads || [])[0];
-          renderEnd("Finished", m.headline, "Next", other && other.headline, "Choose it on your phone to keep going.");
+          renderEnd(m.headline, nextOf(m, ((m.threads || [])[0] || {}).headline));
         } else if (mode === "video") {
           // G-026: a video ends on the same Finished screen as a reading (nothing is up next); a discreet one names nothing.
-          renderEnd("Finished", vid.discreet ? "" : vid.title, "Next", null, "");
-        } else renderEnd("Finished", doc && doc.title, "Next", m.next, "Choose it on your phone to keep going.");
+          renderEnd(vid.discreet ? "" : vid.title, null);
+        } else renderEnd(doc && doc.title, nextOf(m, m.next));
         break;
       case "video": renderVideo(m); break;
       case "controls": onControls(m); break;
@@ -676,6 +598,7 @@
     }
     // Caught up with a live thread (PA-558): Left plays the last post again, OK stops or resumes the wait, as on the post itself.
     if (screen === "end" && caughtUp) { if (toggle) ask("toggle"); else if (k === "left" || k === "previous" || k === "rewind") ask("previous"); return; }
+    if (screen === "end") return void end.key(k);
     if (screen !== "reading" && screen !== "post" && screen !== "recipe") return;
     if (k === "right" || k === "next" || k === "forward") ask("next");
     else if (k === "left" || k === "previous" || k === "rewind") ask("previous");
@@ -738,12 +661,11 @@
       if (m.discreet) { vid.discreet = true; drawVideoNames(); }
     },
     onPaused: onPaused,
-    onTouch: refit, // the buttons take room from the text
     onPhoneLost: (on) => { lostHelp(); $("lost").hidden = !on; },
     // The phone is gone (or the end screen has sat 5 minutes): the waiting screen, ready for the next cast.
     onRest: () => {
-      doc = null; chunk = null; post = null; recipe = null; heldDoc = null; loadedKind = null; film = null; mode = null; sents = []; words = [];
-      $("now").replaceChildren(); $("lost").hidden = true; show("idle");
+      doc = null; chunk = null; post = null; recipe = null; heldDoc = null; loadedKind = null; film = null; mode = null; ending = null;
+      read.clear(); reads.clear(); waiting.ready(); $("lost").hidden = true; show("idle");
     },
     // Lost contact matters while something is playing or about to, not on the waiting or end screen.
     watching: () => screen === "reading" || screen === "post" || screen === "recipe" || screen === "video" || screen === "starting",
@@ -762,6 +684,7 @@
 
   function preview(state) {
     if (state === "idle") { if (!params.get("tv")) kit.setTvName("Living Room TV"); return show("idle"); }
+    if (state === "getting") return showStarting("");
     if (state === "starting") return showStarting("Council approves riverfront trail extension");
     if (state === "video" || state === "controls") {
       $("fake").hidden = false;
@@ -870,10 +793,14 @@
     const cFrom = bFrom + b.length + 1;
     onMessage({ type: "chunk", id: "doc:1#12", section: 0, text,
       sentences: [{ start: 0, end: 3000, from: 0, to: a.length }, { start: 3200, end: t, from: bFrom, to: bFrom + b.length }, { start: t + 200, end: t + 5000, from: cFrom, to: text.length }],
-      words: ws, progress: { heardMs: 185900, totalMs: 552000 } });
+      words: ws, progress: { heardMs: 185900, totalMs: 552000 }, by: state === "forum" ? "Mossy_Fern" : undefined, answers: state === "forum" ? "river-rat" : undefined });
     if (state === "paused") kit.setPaused(true);
     else if (state === "voicing") kit.setWaiting(true);
     else if (state === "lost") kit.setLost(true, 24000);
-    else if (state === "end") onMessage({ type: "end", next: "Q3 board packet" });
+    // endold: an older app on the phone names the next item by its title only.
+    else if (state === "endold") onMessage({ type: "end", next: "Q3 board packet" });
+    else if (state === "end") onMessage({ type: "end", next: "Q3 board packet", nextId: "doc:2", nextKind: "Pdf", nextLine: "riversideledger.com · 6 min" });
+    else if (state === "endlong") onMessage({ type: "end", next: "What the county heard on Thursday evening at the old boathouse, and what it has promised to write down before the vote", nextId: "doc:2", nextKind: "Web", nextLine: "riversideledger.com · 1 h 12 min" });
+    else if (state === "caughtup") onMessage({ type: "caughtUp", headline: d.title, latest: "The council has gone into recess until two o'clock.", item: "update" });
   }
 })();

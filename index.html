@@ -7,7 +7,7 @@
   and its thread, and a video. Messages on urn:x-cast:com.vediapps.pageally (receiver/PROTOCOL.md); the audio and the
   video come from the phone over the home network. Nothing else is fetched except Google's Cast receiver library
   (and a post's photos and its author's picture from Bluesky's image CDN).
-  Add ?preview=idle|starting|reading|readinglong|readinglonger|paused|voicing|post|postlong|postold|photo|video|controls|film|lost|recipe|recipelong|recipesection|recipelast to see a state in a browser,
+  Add ?preview=idle|getting|starting|reading|readinglong|readinglonger|forum|paused|voicing|end|endold|endlong|caughtup|post|postlong|postold|photo|video|controls|film|lost|recipe|recipelong|recipesection|recipelast to see a state in a browser,
   &paused=1 or &sleep=1 to see it paused, &touch=1 for a smart display, &at=SECONDS to hold the clock, &tv=NAME for the idle footer, &underline=0 for the
   sentence line, &scale=N for the TV text size. Tests: ?stub=1 (localhost only) swaps in the kit's Cast stub, served
   beside this folder as ../cast_stub/ (family/cast/receiver/test/serve.js).
@@ -37,52 +37,47 @@
   <video id="player" playsinline></video>
   <div id="stage">
 
-    <!-- 17a: the waiting screen (nothing cast yet, or the phone is getting the page ready). -->
-    <main id="idle" class="screen idle">
-      <div class="brand big"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></div>
-      <p id="idleLine" class="hint">Getting the page from your phone</p>
-      <span class="vk-bar"></span>
-      <div class="ghost"><i></i><i></i></div>
+    <!-- 17a: the kit's waiting page (FAM-238): it adds "Ready to play from Page Ally on your phone", and "Getting the page…" once the phone has asked for something. -->
+    <main id="idle" class="screen">
+      <img class="vk-wordmark" src="wordmark.svg" alt="Page Ally">
       <div class="vk-foot"><span class="vk-tv"></span><span>No history is kept on this TV</span></div>
     </main>
 
-    <!-- 17b: reading. The spoken sentence large, the one before and after dimmed. -->
-    <main id="reading" class="screen reading" hidden>
+    <!-- 17b: reading. The words are the kit's reader (FAM-236): the spoken sentence large, the one before and after in grey. -->
+    <main id="reading" class="screen page" hidden>
       <header class="top">
-        <span class="brand"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span>
-        <span id="site" class="site"></span>
+        <img class="wordmark" src="wordmark.svg" alt="Page Ally">
+        <!-- PA-790: the speed at the top right, as on the sisters' pages (ui-speed-tv-page). -->
+        <span class="vk-speed" hidden><span class="vk-speed-value"></span><span class="vk-voicing"> · voicing…</span></span>
       </header>
       <h1 id="title" class="title"></h1>
-      <section id="lines" class="lines">
-        <p id="before" class="dim before"></p>
-        <p id="now" class="now vk-text vk-word-mode"></p>
-        <p id="after" class="dim after"></p>
-      </section>
+      <!-- PA-944: in a forum thread who wrote what is read, and whom they answer; then the site. -->
+      <p id="meta" class="meta"></p>
+      <div class="body"><div id="text"></div></div>
       <footer class="progress">
         <!-- The family's one paused chip (ui-tv-paused); receiver.js moves it to the row that shows. Not on touch displays, where the Play button says it. -->
         <span id="paused" class="vk-paused-chip"><span class="vk-glyph">❚❚</span> <span id="pausedWords">Paused</span></span>
         <span id="elapsed" class="t">0:00</span>
         <div class="track"><div id="fill" class="fill"></div></div>
         <span id="left" class="t"></span>
-        <span class="vk-speed pill" hidden><span class="vk-speed-value"></span><span class="vk-voicing"> · voicing…</span></span>
       </footer>
     </main>
 
     <!-- A Bluesky post and its author's thread, spoken post highlighted. -->
-    <main id="post" class="screen post" hidden>
+    <main id="post" class="screen page" hidden>
       <header class="top">
-        <span class="brand"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span>
-        <span id="live" class="live" hidden>LIVE</span>
+        <img class="wordmark" src="wordmark.svg" alt="Page Ally">
+        <span class="corner"><span id="live" class="live" hidden>LIVE</span><span class="vk-speed" hidden><span class="vk-speed-value"></span><span class="vk-voicing"> · voicing…</span></span></span>
       </header>
       <h1 id="headline" class="title"></h1>
       <section class="body">
-        <div id="postText" class="ptext vk-text vk-word-mode"></div>
+        <div id="postText"></div>
         <aside id="pside" class="pside" hidden>
           <figure id="photo" class="photo" hidden><img id="photoImg" alt=""></figure>
           <!-- V-4: Live Threads' side column: the thread's abbreviations (this post's first, marked), the link card and the quoted post. -->
           <div id="info" class="info">
             <section id="terms" hidden>
-              <p class="label">In this thread</p>
+              <p class="vk-label">In this thread</p>
               <dl id="glossary"></dl>
               <p id="termsMore" class="more" hidden></p>
             </section>
@@ -97,7 +92,6 @@
         <span id="postCount" class="t"></span>
         <div id="thread" class="thread"></div>
         <span id="postBehind" class="t"></span>
-        <span class="vk-speed pill" hidden><span class="vk-speed-value"></span><span class="vk-voicing"> · voicing…</span></span>
       </footer>
     </main>
 
@@ -110,11 +104,11 @@
       <div id="rSegs" class="segs"></div>
       <section class="rbody">
         <div id="rMain" class="rmain">
-          <p id="rSection" class="label rsection" hidden></p>
+          <p id="rSection" class="vk-label rsection" hidden></p>
           <p id="rText" class="rtext"></p>
         </div>
         <aside id="rUses" class="uses" hidden>
-          <p class="label">This step uses</p>
+          <p class="vk-label">This step uses</p>
           <ul id="rUsesList"></ul>
           <p id="rUsesMore" class="more" hidden></p>
         </aside>
@@ -141,16 +135,10 @@
       </div>
     </main>
 
-    <!-- The end of a reading or a thread. -->
-    <main id="end" class="screen end" hidden>
-      <header class="top"><span class="brand"><img class="disc" src="icon.svg" alt=""><span class="name">Page Ally</span></span></header>
-      <p id="endLabel" class="label endlabel">Finished</p>
-      <h1 id="endTitle" class="big"></h1>
-      <div id="endNext" hidden>
-        <p id="endNextLabel" class="label">Next</p>
-        <p id="endNextTitle" class="nexttitle"></p>
-        <p id="endHint" class="hint">Choose it on your phone to keep going.</p>
-      </div>
+    <!-- The kit's end page (FAM-237): "Finished", the title, and what Page Ally would play next, which OK plays. -->
+    <main id="end" class="screen page vk-glow" hidden>
+      <header class="top"><img class="wordmark" src="wordmark.svg" alt="Page Ally"></header>
+      <div id="endBox"></div>
     </main>
 
     <!-- ui-tv-missing-states: the phone's first part is on its way. -->
